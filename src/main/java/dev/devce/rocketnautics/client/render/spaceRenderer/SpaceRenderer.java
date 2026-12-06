@@ -15,6 +15,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
@@ -25,18 +26,13 @@ public final class SpaceRenderer {
 
     private static Boolean queuedShaderState = null;
     private static boolean shadersSuppressed = false;
-    private static final IrisConfig config = Iris.getIrisConfig();
+    /** Iris is optional: its classes are only touched through {@link IrisShaders}, and only when it is loaded. */
+    private static final boolean IRIS = ModList.get().isLoaded("iris");
 
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post e) {
         if (queuedShaderState == null) return;
-        try {
-            config.setShadersEnabled(queuedShaderState);
-            config.save();
-
-            Iris.reload();
-        } catch (Exception ignored) {}
-
+        if (IRIS) IrisShaders.setEnabled(queuedShaderState);
         queuedShaderState = null;
     }
     @SubscribeEvent
@@ -53,7 +49,7 @@ public final class SpaceRenderer {
         ResourceKey<Level> dimension = mc.level.dimension();
 
         if (dimension == RocketDimensions.DEEP_SPACE || RocketConfig.CLIENT.enableCustomSky.get()) {
-            if (config.areShadersEnabled()) {
+            if (IRIS && IrisShaders.enabled()) {
                 queuedShaderState = false;
                 shadersSuppressed = true;
             }
@@ -105,6 +101,22 @@ public final class SpaceRenderer {
                 queuedShaderState = true;
                 shadersSuppressed = false;
             }
+        }
+    }
+
+    /** Iris's shader switch. Loaded only when Iris is, so the client starts without it. */
+    private static final class IrisShaders {
+        static boolean enabled() {
+            return Iris.getIrisConfig().areShadersEnabled();
+        }
+
+        static void setEnabled(boolean enabled) {
+            try {
+                IrisConfig config = Iris.getIrisConfig();
+                config.setShadersEnabled(enabled);
+                config.save();
+                Iris.reload();
+            } catch (Exception ignored) {}
         }
     }
 }
