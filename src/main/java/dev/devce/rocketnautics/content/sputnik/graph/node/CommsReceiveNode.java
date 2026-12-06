@@ -10,7 +10,7 @@ import dev.devce.rocketnautics.content.sputnik.graph.ProbeGraph;
 
 /**
  * What another probe last sent on a channel within the last two ticks: its value and the sender's probe ID. Active is
- * off (and the value 0) when nobody is sending. Half of the ImGui editor's Satellite Comms.
+ * off (and the value 0) when nobody is sending.
  */
 @NodeAttribute(name = "sputnik_comms_receive", group = "sputnik_probe/sputnik_wireless", graphTypes = ProbeGraph.class)
 public class CommsReceiveNode extends ProbeSensorNode {

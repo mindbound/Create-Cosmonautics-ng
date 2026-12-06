@@ -20,7 +20,7 @@ import java.util.Set;
 /**
  * Node types the player pinned to the top of the probe editor's Add Node list, by node name (as {@code
  * sputnik_altitude}). Kept per player, not per world, in {@code config/rocketnautics/probe_pinned_nodes.json}, and
- * written at once on every change. The ImGui editor keeps its own pins (SputnikFavorites): its node types differ.
+ * written at once on every change.
  */
 public final class ProbePins {
 

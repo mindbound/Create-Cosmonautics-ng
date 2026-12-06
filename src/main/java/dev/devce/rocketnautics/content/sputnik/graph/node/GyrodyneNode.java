@@ -12,7 +12,7 @@ import java.util.function.Function;
 /**
  * Runs a gyrodyne. Mode is its index (0 Off, 1 SAS, 2 Hold, 3 Prograde, 4 Retrograde, 5 Normal, 6 Antinormal,
  * 7 Radial in, 8 Radial out, 9 Horizon, 10 Sun); -1 leaves the mode alone. Enabled off switches it off; on, with
- * the mode left alone, turns an idle gyrodyne to SAS. As in the ImGui editor's Gyrodyne Control.
+ * the mode left alone, turns an idle gyrodyne to SAS.
  */
 @NodeAttribute(name = "sputnik_gyrodyne", group = "sputnik_probe/sputnik_actuators", graphTypes = ProbeGraph.class)
 public class GyrodyneNode extends ProbeActuatorNode {

@@ -250,6 +250,8 @@
   "subtitles.rocketnautics.sonic_boom": "Sonic Boom!",
   "subtitles.rocketnautics.high_wind": "Rushing Wind",
   "rocketnautics.display_source.sputnik": "Sputnik Node Display",
+  "rocketnautics.display_source.sputnik.pick": "Display node",
+  "rocketnautics.display_source.sputnik.none": "No Display nodes",
 
   "block.rocketnautics.lunar_rock": "Lunar Rock",
   "block.rocketnautics.lunar_fragmented_rock": "Fragmented Lunar Rock",

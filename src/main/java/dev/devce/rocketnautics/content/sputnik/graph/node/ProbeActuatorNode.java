@@ -13,9 +13,9 @@ import java.util.Map;
 import java.util.function.Function;
 
 /**
- * Drives one peripheral (an engine, a gyrodyne) by its ID, every probe tick, like the ImGui editor's actuators. An ID
- * below 0, or one no peripheral in the probe's dimension has, does nothing. Its outputs read the peripheral back: the
- * editor shows them as they were right after this tick's write, and nodes wired to them read the peripheral directly.
+ * Drives one peripheral (an engine, a gyrodyne) by its ID, every probe tick. An ID below 0, or one no peripheral in
+ * the probe's dimension has, does nothing. Its outputs read the peripheral back: the editor shows them as they were
+ * right after this tick's write, and nodes wired to them read the peripheral directly.
  * Each subclass declares its {@code int id} input port itself, as its first field, so ID is the node's top port.
  */
 public abstract class ProbeActuatorNode extends AnnotatedNode implements ProbeOutputNode {

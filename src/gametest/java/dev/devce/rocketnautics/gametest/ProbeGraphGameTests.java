@@ -11,6 +11,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.graph.CustomGraphModelImp
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import dev.devce.rocketnautics.RocketNautics;
 import dev.devce.rocketnautics.content.blocks.SputnikBlockEntity;
+import dev.devce.rocketnautics.content.blocks.SputnikDisplaySource;
 import dev.devce.rocketnautics.content.sputnik.graph.ProbeGraph;
 import dev.devce.rocketnautics.api.peripherals.PeripheralRegistry;
 import dev.devce.rocketnautics.content.sputnik.graph.node.AltitudeNode;
@@ -193,6 +194,41 @@ public final class ProbeGraphGameTests {
             helper.assertValueEqual(live.getString("forward"), "(0, 0, 1)", "and faces +Z");
             PeripheralRegistry.unregister(helper.getLevel(), gyro);
             PeripheralRegistry.unregister(helper.getLevel(), engine);
+        });
+    }
+
+    /**
+     * A Create display link reading a probe lists its Display nodes by label, in alphabetical order, and shows
+     * "label: value". Clients get the labels too (the link's settings screen lists them), but saves don't.
+     */
+    @GameTest(template = "empty")
+    public static void displayLinkReadsDisplayNodes(GameTestHelper helper) {
+        var graph = altitudePlusOne("b");
+        var altitude = find(graph, AltitudeNode.class);
+        var second = addNode(graph, DisplayNode.class);
+        setOption(second, "label", "a");
+        graph.graphModel.createWire(second.getInputsById().get("value"), altitude.getOutputsById().get("altitude"));
+
+        helper.setBlock(PROBE, RocketBlocks.SPUTNIK.get());
+        var probe = (SputnikBlockEntity) helper.getBlockEntity(PROBE);
+        probe.setProbeGraph(graph);
+        helper.succeedWhen(() -> {
+            helper.assertTrue(SputnikDisplaySource.labels(probe).equals(java.util.List.of("a", "b")),
+                    "labels in order, were " + SputnikDisplaySource.labels(probe));
+            String line = SputnikDisplaySource.line(probe, 1);
+            helper.assertTrue(line != null && line.equals("b: " + probe.getDisplayBridge().get("b")),
+                    "the second display's line, was " + line);
+            helper.assertTrue(SputnikDisplaySource.line(probe, 2) == null, "no third display");
+            helper.assertTrue(SputnikDisplaySource.line(probe, -1) == null, "no display before the first");
+
+            var registries = helper.getLevel().registryAccess();
+            helper.assertFalse(probe.saveWithoutMetadata(registries).contains("DisplayBridge"),
+                    "what the displays show should not be saved with the world");
+            var client = new SputnikBlockEntity(probe.getType(), probe.getBlockPos(), probe.getBlockState());
+            client.getDisplayBridge().put("gone", "x");
+            client.loadWithComponents(probe.getUpdateTag(registries), registries);
+            helper.assertTrue(SputnikDisplaySource.labels(client).equals(java.util.List.of("a", "b")),
+                    "a client should get the labels from the update tag, got " + SputnikDisplaySource.labels(client));
         });
     }
 

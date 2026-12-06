@@ -181,7 +181,7 @@ public class ImGuiManager {
     public boolean isActive() {
         if (!initialized) return false;
         Minecraft mc = Minecraft.getInstance();
-        if (mc.screen instanceof SputnikImGuiScreen || mc.screen instanceof dev.devce.rocketnautics.content.blocks.mfd.cartridge.ui.MFDCartridgeEditorScreen) return true;
+        if (mc.screen instanceof dev.devce.rocketnautics.content.blocks.mfd.cartridge.ui.MFDCartridgeEditorScreen) return true;
         return open && mc.screen == null;
     }
 

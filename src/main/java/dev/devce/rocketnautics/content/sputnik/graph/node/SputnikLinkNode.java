@@ -16,7 +16,7 @@ import java.util.function.Function;
 
 /**
  * Talks to a Sputnik Link block by its ID: sends a signal (0-15) that a link in receiver mode emits as redstone, and
- * reads the redstone a link in transmitter mode picks up. Link ID 0 does nothing. As the ImGui editor's Sputnik Link.
+ * reads the redstone a link in transmitter mode picks up. Link ID 0 does nothing.
  */
 @NodeAttribute(name = "sputnik_link", group = "sputnik_probe/sputnik_wireless", graphTypes = ProbeGraph.class)
 public class SputnikLinkNode extends AnnotatedNode implements ProbeOutputNode {

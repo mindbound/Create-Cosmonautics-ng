@@ -14,7 +14,7 @@ import java.util.function.Function;
 
 /**
  * Broadcasts a number to every other probe on a channel, every tick while Enabled. Channel 0 sends nothing. The
- * latest sender on a channel wins; a probe never hears itself. Half of the ImGui editor's Satellite Comms.
+ * latest sender on a channel wins; a probe never hears itself.
  */
 @NodeAttribute(name = "sputnik_comms_send", group = "sputnik_probe/sputnik_wireless", graphTypes = ProbeGraph.class)
 public class CommsSendNode extends AnnotatedNode implements ProbeOutputNode {

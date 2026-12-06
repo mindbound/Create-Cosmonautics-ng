@@ -8,7 +8,7 @@ import dev.devce.rocketnautics.content.sputnik.graph.ProbeGraph;
 
 import java.util.function.Function;
 
-/** Points an engine's nozzle: pitch and yaw, each -1 to 1 of its range. The ImGui editor's Vector Control. */
+/** Points an engine's nozzle: pitch and yaw, each -1 to 1 of its range. */
 @NodeAttribute(name = "sputnik_gimbal", group = "sputnik_probe/sputnik_actuators", graphTypes = ProbeGraph.class)
 public class GimbalNode extends ProbeActuatorNode {
 

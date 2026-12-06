@@ -118,7 +118,7 @@ public final class ClientSmoke {
                 wait = 60;
             }
             case 1, 7 -> {
-                PacketDistributor.sendToServer(new SputnikOpenRequestPayload(probePos, false));
+                PacketDistributor.sendToServer(new SputnikOpenRequestPayload(probePos));
                 step++;
                 deadline = 200;
             }

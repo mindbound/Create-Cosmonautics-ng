@@ -4,7 +4,6 @@ import dev.devce.rocketnautics.api.orbit.AtmosphereFlags;
 import dev.devce.rocketnautics.content.orbit.DeepSpaceData;
 import dev.devce.rocketnautics.content.orbit.DeepSpaceInstance;
 import dev.devce.rocketnautics.content.orbit.universe.CubePlanet;
-import dev.devce.rocketnautics.content.sputnik.model.SputnikGraph;
 import dev.devce.rocketnautics.content.sputnik.storage.SputnikStorageManager;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import net.minecraft.core.BlockPos;
@@ -37,15 +36,13 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
     public static final int ENERGY_CAPACITY = 5000;
 
     private int sputnikId = 0;
-    private SputnikGraph graph;
-    /** The graph from the LDLib2 editor, once one is saved for this probe; it then runs instead of {@link #graph}. */
+    /** The probe's graph from the editor, once one is saved for this probe. */
     @Nullable private dev.devce.rocketnautics.content.sputnik.graph.ProbeGraphRuntime probeRuntime;
     private boolean probeGraphLoaded;
     /** Whether this probe has checked its ID against the other loaded probes since it got it (see LoadedProbes). */
     private boolean idClaimed;
+    /** What the probe's Display nodes show, by label: on the server, and on clients for the display link's menu. */
     private final Map<String, String> displayBridge = new ConcurrentHashMap<>();
-    private final Map<String, Double> lastWirelessRedstone = new ConcurrentHashMap<>();
-    private final Map<String, Double> lastRadioPackets = new ConcurrentHashMap<>();
     private final CustomEnergyStorage energyStorage = new CustomEnergyStorage(ENERGY_CAPACITY, 500);
     private int syncCooldown = 0;
     private int lastSyncedEnergy = 0;
@@ -63,22 +60,8 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
         dev.devce.rocketnautics.content.sputnik.storage.LoadedProbes.release(this, this.sputnikId);
         this.sputnikId = sputnikId;
         this.idClaimed = false;
-        this.graph = null;
         this.probeRuntime = null;
         this.probeGraphLoaded = false;
-    }
-
-    public SputnikGraph getGraph() {
-        if (graph == null) {
-            if (level != null && !level.isClientSide() && level.getServer() != null && sputnikId > 0) {
-                graph = SputnikStorageManager.loadGraph(level.getServer(), sputnikId);
-            }
-        }
-        return graph != null ? graph : SputnikGraph.createDefault();
-    }
-
-    public void setGraph(SputnikGraph graph) {
-        this.graph = graph;
     }
 
     public IEnergyStorage getEnergyStorage(@Nullable Direction side) {
@@ -91,41 +74,6 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
 
     public Map<String, String> getDisplayBridge() {
         return displayBridge;
-    }
-
-    public Map<String, Double> getLastWirelessRedstone() {
-        return lastWirelessRedstone;
-    }
-
-    public Map<String, Double> getLastRadioPackets() {
-        return lastRadioPackets;
-    }
-
-    public void sendRadioPacket(String channel, double data) {
-        if (channel != null && !channel.isEmpty()) {
-            lastRadioPackets.put(channel, data);
-        }
-    }
-
-    public double getRadioPacket(String channel) {
-        return lastRadioPackets.getOrDefault(channel, 0.0);
-    }
-
-    public void setGlobalThrottle(double val) {
-    }
-
-    public void applyTorque(double pitch, double yaw, double roll) {
-    }
-
-    public void setDrainValveOpen(boolean open) {
-    }
-
-    public double getTotalFuelAmount() {
-        return 0.0;
-    }
-
-    public double getTotalFuelCapacity() {
-        return 0.0;
     }
 
     public int getEnergyStored() {
@@ -175,7 +123,6 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
             int original = sputnikId;
             sputnikId = SputnikStorageManager.allocateId(server);
             SputnikStorageManager.copyProbe(server, original, sputnikId);
-            graph = null;
             probeRuntime = null;
             probeGraphLoaded = false;
             displayBridge.clear();
@@ -189,10 +136,9 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
     private void tickNodes() {
         var runtime = getProbeRuntime();
         if (runtime != null) runtime.tick();
-        else getGraph().evaluate(this);
     }
 
-    /** The running LDLib2-editor graph, loading it on first use; null when this probe has none (server only). */
+    /** The running graph, loading it on first use; null when this probe has none (server only). */
     @Nullable
     public dev.devce.rocketnautics.content.sputnik.graph.ProbeGraphRuntime getProbeRuntime() {
         if (!probeGraphLoaded && level != null && !level.isClientSide() && level.getServer() != null && sputnikId > 0) {
@@ -681,10 +627,16 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
         return DeepSpaceData.getInstance(level.getServer()).getUniverseTicks();
     }
 
+    private static final String DISPLAY_BRIDGE_TAG = "DisplayBridge";
+
+    /** Also brings clients what the Display nodes show: a display link's settings list the labels from there. */
     @Override
     public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
         CompoundTag tag = super.getUpdateTag(registries);
         saveAdditional(tag, registries);
+        CompoundTag shown = new CompoundTag();
+        displayBridge.forEach(shown::putString);
+        tag.put(DISPLAY_BRIDGE_TAG, shown);
         return tag;
     }
 
@@ -706,18 +658,6 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
         super.saveAdditional(tag, registries);
         tag.putInt("SputnikId", sputnikId);
         tag.putInt("Energy", energyStorage.getEnergyStored());
-
-        CompoundTag redstoneTag = new CompoundTag();
-        for (var entry : lastWirelessRedstone.entrySet()) {
-            redstoneTag.putDouble(entry.getKey(), entry.getValue());
-        }
-        tag.put("WirelessRedstoneCache", redstoneTag);
-
-        CompoundTag radioTag = new CompoundTag();
-        for (var entry : lastRadioPackets.entrySet()) {
-            radioTag.putDouble(entry.getKey(), entry.getValue());
-        }
-        tag.put("RadioPacketsCache", radioTag);
     }
 
     @Override
@@ -725,28 +665,17 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
         super.loadAdditional(tag, registries);
         if (tag.contains("SputnikId")) {
             setSputnikId(tag.getInt("SputnikId"));
-            this.graph = null;
             this.probeRuntime = null;
             this.probeGraphLoaded = false;
         }
         if (tag.contains("Energy")) {
             energyStorage.setEnergy(tag.getInt("Energy"));
         }
-
-        lastWirelessRedstone.clear();
-        if (tag.contains("WirelessRedstoneCache")) {
-            CompoundTag redstoneTag = tag.getCompound("WirelessRedstoneCache");
-            for (String key : redstoneTag.getAllKeys()) {
-                lastWirelessRedstone.put(key, redstoneTag.getDouble(key));
-            }
-        }
-
-        lastRadioPackets.clear();
-        if (tag.contains("RadioPacketsCache")) {
-            CompoundTag radioTag = tag.getCompound("RadioPacketsCache");
-            for (String key : radioTag.getAllKeys()) {
-                lastRadioPackets.put(key, radioTag.getDouble(key));
-            }
+        // Only in the update tag sent to clients (see getUpdateTag), never in the saved data.
+        if (tag.contains(DISPLAY_BRIDGE_TAG, net.minecraft.nbt.Tag.TAG_COMPOUND)) {
+            CompoundTag shown = tag.getCompound(DISPLAY_BRIDGE_TAG);
+            displayBridge.keySet().retainAll(shown.getAllKeys());
+            for (String key : shown.getAllKeys()) displayBridge.put(key, shown.getString(key));
         }
     }
 

@@ -88,7 +88,7 @@ public class ProbeEditorScreen extends ModularUIScreen {
     public void tick() {
         super.tick();
         if (ticks++ % LIVE_VALUE_INTERVAL_TICKS == 0) {
-            PacketDistributor.sendToServer(new SputnikRuntimeRequestPayload(pos, true));
+            PacketDistributor.sendToServer(new SputnikRuntimeRequestPayload(pos));
         }
         var values = SputnikRuntimeSnapshot.getRawOnClient(pos);
         if (editor.getCurrentView() instanceof ProbeGraphView view) {

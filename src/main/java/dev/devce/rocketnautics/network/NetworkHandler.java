@@ -106,15 +106,9 @@ public class NetworkHandler {
         );
 
         registrar.playToServer(
-                SputnikNodeSyncPayload.TYPE,
-                SputnikNodeSyncPayload.CODEC,
-                (payload, context) -> context.enqueueWork(() -> handleSputnikSync(context.player(), payload.pos(), payload.graphData()))
-        );
-
-        registrar.playToServer(
                 dev.devce.rocketnautics.content.sputnik.network.SputnikOpenRequestPayload.TYPE,
                 dev.devce.rocketnautics.content.sputnik.network.SputnikOpenRequestPayload.CODEC,
-                (payload, context) -> context.enqueueWork(() -> handleSputnikOpenRequest(context.player(), payload.pos(), payload.legacyEditor()))
+                (payload, context) -> context.enqueueWork(() -> handleSputnikOpenRequest(context.player(), payload.pos()))
         );
 
         registrar.playToClient(
@@ -130,16 +124,10 @@ public class NetworkHandler {
                 (payload, context) -> context.enqueueWork(() -> handleSputnikProbeSave(context.player(), payload.pos(), payload.sputnikId(), payload.graph()))
         );
 
-        registrar.playToClient(
-                dev.devce.rocketnautics.content.sputnik.network.SputnikOpenClientPayload.TYPE,
-                dev.devce.rocketnautics.content.sputnik.network.SputnikOpenClientPayload.CODEC,
-                (payload, context) -> context.enqueueWork(() -> handleSputnikOpenClient(payload))
-        );
-
         registrar.playToServer(
                 dev.devce.rocketnautics.content.sputnik.network.SputnikRuntimeRequestPayload.TYPE,
                 dev.devce.rocketnautics.content.sputnik.network.SputnikRuntimeRequestPayload.CODEC,
-                (payload, context) -> context.enqueueWork(() -> handleSputnikRuntimeRequest(context.player(), payload.pos(), payload.probeGraph()))
+                (payload, context) -> context.enqueueWork(() -> handleSputnikRuntimeRequest(context.player(), payload.pos()))
         );
 
         registrar.playToClient(
@@ -147,12 +135,6 @@ public class NetworkHandler {
                 dev.devce.rocketnautics.content.sputnik.network.SputnikRuntimePayload.CODEC,
                 (payload, context) -> context.enqueueWork(() ->
                         dev.devce.rocketnautics.content.sputnik.network.SputnikRuntimeSnapshot.storeOnClient(payload.pos(), payload.outputs()))
-        );
-
-        registrar.playToServer(
-                dev.devce.rocketnautics.content.sputnik.network.SputnikSaveGraphPayload.TYPE,
-                dev.devce.rocketnautics.content.sputnik.network.SputnikSaveGraphPayload.CODEC,
-                (payload, context) -> context.enqueueWork(() -> handleSputnikSaveGraph(context.player(), payload.pos(), payload.sputnikId(), payload.graphBytes()))
         );
 
         registrar.playToServer(
@@ -265,15 +247,7 @@ public class NetworkHandler {
         }
     }
 
-    private static void handleSputnikSync(net.minecraft.world.entity.player.Player player, net.minecraft.core.BlockPos pos, net.minecraft.nbt.CompoundTag graphData) {
-        net.minecraft.world.level.Level foundLevel = findSputnikLevel(player, pos);
-        if (foundLevel != null && foundLevel.getBlockEntity(pos) instanceof dev.devce.rocketnautics.content.blocks.SputnikBlockEntity sputnik) {
-            sputnik.setChanged();
-            foundLevel.sendBlockUpdated(pos, sputnik.getBlockState(), sputnik.getBlockState(), 3);
-        }
-    }
-
-    private static void handleSputnikOpenRequest(net.minecraft.world.entity.player.Player player, net.minecraft.core.BlockPos pos, boolean legacyEditor) {
+    private static void handleSputnikOpenRequest(net.minecraft.world.entity.player.Player player, net.minecraft.core.BlockPos pos) {
         if (!(player instanceof ServerPlayer serverPlayer)) return;
         net.minecraft.world.level.Level foundLevel = findSputnikLevel(player, pos);
         if (foundLevel != null && foundLevel.getBlockEntity(pos) instanceof dev.devce.rocketnautics.content.blocks.SputnikBlockEntity sputnik) {
@@ -283,18 +257,12 @@ public class NetworkHandler {
                 sputnik.setSputnikId(spId);
                 sputnik.setChanged();
             }
-            if (!legacyEditor) {
-                // The LDLib2 editor, on the probe's graph from it; an empty graph when the probe has none yet.
-                var runtime = sputnik.getProbeRuntime();
-                byte[] probeBytes = runtime == null ? new byte[0]
-                        : dev.devce.rocketnautics.content.sputnik.storage.SputnikStorageManager.compressProbeGraph(
-                                runtime.graph().save(foundLevel.registryAccess()));
-                PacketDistributor.sendToPlayer(serverPlayer, new dev.devce.rocketnautics.content.sputnik.network.SputnikProbeEditorPayload(pos, spId, probeBytes));
-                return;
-            }
-            dev.devce.rocketnautics.content.sputnik.model.SputnikGraph graph = sputnik.getGraph();
-            byte[] bytes = dev.devce.rocketnautics.content.sputnik.storage.SputnikStorageManager.serializeToGzip(graph);
-            PacketDistributor.sendToPlayer(serverPlayer, new dev.devce.rocketnautics.content.sputnik.network.SputnikOpenClientPayload(pos, spId, bytes));
+            // The probe editor, on the probe's graph; an empty graph when the probe has none yet.
+            var runtime = sputnik.getProbeRuntime();
+            byte[] probeBytes = runtime == null ? new byte[0]
+                    : dev.devce.rocketnautics.content.sputnik.storage.SputnikStorageManager.compressProbeGraph(
+                            runtime.graph().save(foundLevel.registryAccess()));
+            PacketDistributor.sendToPlayer(serverPlayer, new dev.devce.rocketnautics.content.sputnik.network.SputnikProbeEditorPayload(pos, spId, probeBytes));
         }
     }
 
@@ -320,7 +288,10 @@ public class NetworkHandler {
             return;
         }
 
-        // Same id rule as handleSputnikSaveGraph.
+        // Save under the probe's own id when it is loaded: the editor's id can be stale (the probe may have been
+        // broken and re-placed, or its program copied to a new id, while the editor was open). Fall back to the
+        // editor's id when the probe isn't loaded (say, its ship flew out of range): it gets the program back
+        // from that file when it loads again.
         int saveId = sputnikId;
         net.minecraft.world.level.Level foundLevel = findSputnikLevel(player, pos);
         dev.devce.rocketnautics.content.blocks.SputnikBlockEntity sputnik = null;
@@ -340,56 +311,14 @@ public class NetworkHandler {
         }
     }
 
-    @net.neoforged.api.distmarker.OnlyIn(net.neoforged.api.distmarker.Dist.CLIENT)
-    private static void handleSputnikOpenClient(dev.devce.rocketnautics.content.sputnik.network.SputnikOpenClientPayload payload) {
-        dev.devce.rocketnautics.content.sputnik.model.SputnikGraph graph =
-                dev.devce.rocketnautics.content.sputnik.storage.SputnikStorageManager.deserializeFromGzip(payload.graphBytes());
-        net.minecraft.client.Minecraft.getInstance().setScreen(
-                new dev.devce.rocketnautics.client.ui.imgui.SputnikImGuiScreen(payload.pos(), payload.sputnikId(), graph));
-    }
-
-    private static void handleSputnikSaveGraph(net.minecraft.world.entity.player.Player player, net.minecraft.core.BlockPos pos, int sputnikId, byte[] graphBytes) {
-        if (!(player instanceof ServerPlayer serverPlayer)) return;
-        dev.devce.rocketnautics.content.sputnik.model.SputnikGraph graph =
-                dev.devce.rocketnautics.content.sputnik.storage.SputnikStorageManager.deserializeFromGzip(graphBytes);
-
-        // Save under the probe's own id when it is loaded: the editor's id can be stale (the probe may have been
-        // broken and re-placed, or its program copied to a new id, while the editor was open). Fall back to the
-        // editor's id when the probe isn't loaded (say, its ship flew out of range): it gets the program back
-        // from that file when it loads again.
-        int saveId = sputnikId;
-        net.minecraft.world.level.Level foundLevel = findSputnikLevel(player, pos);
-        dev.devce.rocketnautics.content.blocks.SputnikBlockEntity sputnik = null;
-        if (foundLevel != null && foundLevel.getBlockEntity(pos) instanceof dev.devce.rocketnautics.content.blocks.SputnikBlockEntity be) {
-            sputnik = be;
-            if (be.getSputnikId() > 0) {
-                saveId = be.getSputnikId();
-            }
-        }
-        if (saveId <= 0) return;
-
-        dev.devce.rocketnautics.content.sputnik.storage.SputnikStorageManager.saveGraph(serverPlayer.getServer(), saveId, graph);
-        if (sputnik != null) {
-            sputnik.setSputnikId(saveId);
-            sputnik.setGraph(graph);
-            sputnik.setChanged();
-        }
-    }
-
-    private static void handleSputnikRuntimeRequest(net.minecraft.world.entity.player.Player player, net.minecraft.core.BlockPos pos, boolean probeGraph) {
+    private static void handleSputnikRuntimeRequest(net.minecraft.world.entity.player.Player player, net.minecraft.core.BlockPos pos) {
         if (!(player instanceof ServerPlayer serverPlayer)) return;
         // The player's own level only: this runs several times a second, and the editor is opened at the probe.
         if (player.level().getBlockEntity(pos) instanceof dev.devce.rocketnautics.content.blocks.SputnikBlockEntity sputnik
                 && sputnik.getSputnikId() > 0) {
-            if (probeGraph) {
-                var runtime = sputnik.getProbeRuntime();
-                PacketDistributor.sendToPlayer(serverPlayer, new dev.devce.rocketnautics.content.sputnik.network.SputnikRuntimePayload(
-                        pos, sputnik.getSputnikId(), runtime != null ? runtime.captureLiveValues() : new net.minecraft.nbt.CompoundTag()));
-                return;
-            }
+            var runtime = sputnik.getProbeRuntime();
             PacketDistributor.sendToPlayer(serverPlayer, new dev.devce.rocketnautics.content.sputnik.network.SputnikRuntimePayload(
-                    pos, sputnik.getSputnikId(),
-                    dev.devce.rocketnautics.content.sputnik.network.SputnikRuntimeSnapshot.capture(sputnik.getGraph())));
+                    pos, sputnik.getSputnikId(), runtime != null ? runtime.captureLiveValues() : new net.minecraft.nbt.CompoundTag()));
         }
     }
 

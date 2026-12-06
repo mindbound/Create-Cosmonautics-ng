@@ -137,7 +137,7 @@ public class SputnikBlock extends BaseEntityBlock implements IBE<SputnikBlockEnt
             return ItemInteractionResult.sidedSuccess(level.isClientSide());
         }
         if (level.isClientSide) {
-            PacketDistributor.sendToServer(new SputnikOpenRequestPayload(pos, player.isShiftKeyDown()));
+            PacketDistributor.sendToServer(new SputnikOpenRequestPayload(pos));
         }
         return ItemInteractionResult.sidedSuccess(level.isClientSide());
     }
@@ -148,7 +148,7 @@ public class SputnikBlock extends BaseEntityBlock implements IBE<SputnikBlockEnt
             return InteractionResult.PASS;
         }
         if (level.isClientSide) {
-            PacketDistributor.sendToServer(new SputnikOpenRequestPayload(pos, player.isShiftKeyDown()));
+            PacketDistributor.sendToServer(new SputnikOpenRequestPayload(pos));
         }
         return InteractionResult.sidedSuccess(level.isClientSide());
     }
