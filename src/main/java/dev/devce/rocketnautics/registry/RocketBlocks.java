@@ -119,7 +119,7 @@ public class RocketBlocks {
                         .block("brass_encased_rcs_thruster",
                                         properties -> new EncasedRCSThrusterBlock(properties, AllBlocks.BRASS_CASING::get))
                         .initialProperties(() -> Blocks.IRON_BLOCK).properties(BlockBehaviour.Properties::noOcclusion)
-                        .transform(pickaxeOnly()).tag(RocketTags.BlockTags.THRUSTERS.tag)
+                        .transform(pickaxeOnly()).tag(RocketTags.BlockTags.THRUSTERS.tag, RocketTags.BlockTags.LIGHT.tag)
                         .transform(encasedDirectionalModel("rcs_thruster_encasement"))
                         .onRegister(CreateRegistrate.connectedTextures(() -> new EncasedCTBehaviour(AllSpriteShifts.BRASS_CASING)))
                         .onRegister(CreateRegistrate.casingConnectivity(
@@ -131,7 +131,7 @@ public class RocketBlocks {
                         .block("copper_encased_rcs_thruster",
                                         properties -> new EncasedRCSThrusterBlock(properties, AllBlocks.COPPER_CASING::get))
                         .initialProperties(() -> Blocks.IRON_BLOCK).properties(BlockBehaviour.Properties::noOcclusion)
-                        .transform(pickaxeOnly()).tag(RocketTags.BlockTags.THRUSTERS.tag)
+                        .transform(pickaxeOnly()).tag(RocketTags.BlockTags.THRUSTERS.tag, RocketTags.BlockTags.LIGHT.tag)
                         .transform(encasedDirectionalModel("rcs_thruster_copper_encasement"))
                         .onRegister(CreateRegistrate.connectedTextures(() -> new EncasedCTBehaviour(AllSpriteShifts.COPPER_CASING)))
                         .onRegister(CreateRegistrate.casingConnectivity(
@@ -143,7 +143,7 @@ public class RocketBlocks {
                         .block("railway_encased_rcs_thruster",
                                         properties -> new EncasedRCSThrusterBlock(properties, AllBlocks.RAILWAY_CASING::get))
                         .initialProperties(() -> Blocks.IRON_BLOCK).properties(BlockBehaviour.Properties::noOcclusion)
-                        .transform(pickaxeOnly()).tag(RocketTags.BlockTags.THRUSTERS.tag)
+                        .transform(pickaxeOnly()).tag(RocketTags.BlockTags.THRUSTERS.tag, RocketTags.BlockTags.LIGHT.tag)
                         .transform(encasedDirectionalModel("rcs_thruster_railway_encasement"))
                         .onRegister(CreateRegistrate.connectedTextures(() -> new EncasedCTBehaviour(AllSpriteShifts.RAILWAY_CASING)))
                         .onRegister(CreateRegistrate.casingConnectivity(

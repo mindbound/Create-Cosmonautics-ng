@@ -92,55 +92,6 @@ public class SkyHandler {
 
         float celestialAngle = level.getTimeOfDay(event.getPartialTick().getGameTimeDeltaTicks());
 
-        var renderer = foundry.veil.api.client.render.VeilRenderSystem.renderer();
-        if (renderer != null) {
-            var postManager = renderer.getPostProcessingManager();
-            if (postManager != null) {
-                ResourceLocation atmosphereId = ResourceLocation.fromNamespaceAndPath(RocketNautics.MODID, "atmosphere");
-
-                postManager.add(atmosphereId);
-
-                var pipeline = postManager.getPipeline(atmosphereId);
-                if (pipeline != null) {
-                    pipeline.getUniformSafe("shape").setInt(0);
-
-                    float planetRadius = (float)Math.pow(2, 18f);
-
-                    pipeline.getUniformSafe("rPlanet").setFloat(planetRadius);
-                    pipeline.getUniformSafe("rAtmosphere").setFloat(planetRadius * 1.004f);
-
-                    pipeline.getUniformSafe("dirToSun").setVector(new Vector3f(0, 1, 0).rotateZ(celestialAngle * (float)Math.PI * 2));
-
-                    pipeline.getUniformSafe("intensity").setFloat(500000.0f);
-
-                    pipeline.getUniformSafe("densityFalloff").setFloat(1.0f);
-
-                    float scatteringStrength = 0.003f;
-                    Vector3f wavelengths = new Vector3f(700, 560, 480);
-                    Vector3f scatteringCoefficients = new Vector3f(
-                            (float)Math.pow(400 / wavelengths.x, 4),
-                            (float)Math.pow(400 / wavelengths.y, 4),
-                            (float)Math.pow(400 / wavelengths.z, 4)
-                    ).mul(scatteringStrength);
-
-                    pipeline.getUniformSafe("scatteringCoefficients").setVector(scatteringCoefficients);
-
-                    pipeline.getUniformSafe("transform").setMatrix(new Matrix4f()
-                            .translate(new Vector3f(0, -(planetRadius + 64), 0).add(camera.getPosition().toVector3f().mul(1, 0, 1)))
-                    );
-
-                    pipeline.getUniformSafe("voxelSz").setFloat(0f);
-
-                    pipeline.getUniformSafe("numInScatteringPoints").setInt(32);
-                    pipeline.getUniformSafe("numOpticalDepthPoints").setInt(16);
-
-                    pipeline.getUniformSafe("debug").setInt(1);
-
-                    pipeline.getUniformSafe("depthTest").setInt(0);
-                }
-            }
-        }
-
         double camY = camera.getPosition().y + SkyDataHandler.getHeightOffsetForLevel(level.dimension());
         if (camY >= 1000.0) {
             // Determine visibility based on altitude

@@ -60,6 +60,8 @@ public class RocketItems {
     public static final ItemEntry<dev.devce.rocketnautics.content.blocks.mfd.cartridge.MFDCartridgeItem> MFD_CARTRIDGE = REGISTRATE
             .item("mfd_cartridge", dev.devce.rocketnautics.content.blocks.mfd.cartridge.MFDCartridgeItem::new)
             .properties(p -> p.stacksTo(1))
+            // The texture is item/cartridge, not item/mfd_cartridge (Registrate's default, which made datagen fail).
+            .model((ctx, prov) -> prov.generated(ctx::getEntry, RocketNautics.path("item/cartridge")))
             .register();
 
     public static final ItemEntry<FluidHoseItem> FLUID_HOSE = REGISTRATE.item("fluid_hose", FluidHoseItem::new)

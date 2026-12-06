@@ -57,8 +57,9 @@ import java.util.concurrent.TimeUnit;
  * Dev-only client smoke test of the Sputnik probe's LDLib2 editor, through the real packets and screen: places a
  * probe next to the player, opens the editor, builds Altitude + 1 into a Display named "Altitude plus one", closes
  * it (which saves), checks the probe runs the graph, then reopens it and checks the name and the live values.
- * Then the MFD cartridge studio, and last the deep-space sky: orbit the overworld and photograph it with the Modern and
- * the Legacy sky renderer. Screenshots go to the run's screenshots folder, the verdict to smoke-result.txt. Runs only with
+ * Then the MFD cartridge studio, then the deep-space sky: orbit the overworld and photograph it with the Modern and
+ * the Legacy sky renderer. Last a sky tour: Create: Atmospherics' sky events in deep space and the overworld when that
+ * mod is in the run's mods folder, Veil's active post pipelines on a planet, and the End's sky. Screenshots go to the run's screenshots folder, the verdict to smoke-result.txt. Runs only with
  * {@code -Drocketnautics.clientSmoke=true}, in a singleplayer world ({@code ./gradlew runClientSmoke}).
  */
 @EventBusSubscriber(modid = "rocketnautics_gametest", value = Dist.CLIENT)
@@ -336,7 +337,8 @@ public final class ClientSmoke {
                         wait = 60;
                     } else if (step == 23) {
                         RocketConfig.CLIENT.skyRenderingSystem.set(RocketConfig.SkyRenderingSystem.MODERN);
-                        finish(mc);
+                        buildTour();
+                        wait = 20;
                     }
                     return;
                 }
@@ -346,9 +348,161 @@ public final class ClientSmoke {
                 skyShotPending = true;
                 wait = 40;
             }
+            // The sky tour (buildTour): Create: Atmospherics' sky events if it is installed, Veil's post pipelines on a
+            // planet, then the End's sky.
+            case 23 -> {
+                if (tourIndex >= TOUR.size()) {
+                    mc.options.hideGui = false;
+                    finish(mc);
+                    return;
+                }
+                int next = TOUR.get(tourIndex).run(mc);
+                if (next >= 0) {
+                    tourIndex++;
+                    deadline = 2400;
+                    wait = next;
+                } else if (--deadline <= 0) {
+                    check(false, "sky tour step " + tourIndex + " timed out");
+                    mc.options.hideGui = false;
+                    finish(mc);
+                }
+            }
             default -> {
             }
         }
+    }
+
+    /** One step of the sky tour: returns the ticks to wait before the next one, or -1 to be asked again next tick. */
+    private interface TourStep {
+        int run(Minecraft mc);
+    }
+
+    private static final List<TourStep> TOUR = new ArrayList<>();
+    private static int tourIndex;
+
+    /** Runs a command on the integrated server as the player, with permission level 4. */
+    private static void command(Minecraft mc, String command) {
+        var server = mc.getSingleplayerServer();
+        var uuid = mc.player.getUUID();
+        server.execute(() -> {
+            var player = server.getPlayerList().getPlayer(uuid);
+            server.getCommands().performPrefixedCommand(
+                    server.createCommandSourceStack().withEntity(player).withPosition(player.position())
+                            .withLevel(player.serverLevel()).withPermission(4), command);
+        });
+    }
+
+    private static void commands(String... commands) {
+        TOUR.add(mc -> {
+            for (String c : commands) command(mc, c);
+            return 20;
+        });
+    }
+
+    /** Waits until the client is in the dimension. */
+    private static void arriveIn(net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension) {
+        TOUR.add(mc -> mc.level.dimension() == dimension ? 60 : -1);
+    }
+
+    /** Waits until a {@code /tick sprint} has run out. */
+    private static void sprintDone() {
+        TOUR.add(mc -> mc.getSingleplayerServer().tickRateManager().isSprinting() ? -1 : 40);
+    }
+
+    /** Screenshots name_0.., one per pitch/yaw pair, with the GUI hidden. */
+    private static void shots(String name, float[]... looks) {
+        for (int i = 0; i < looks.length; i++) {
+            float[] look = looks[i];
+            String file = name + "_" + i;
+            TOUR.add(mc -> {
+                mc.options.hideGui = true;
+                mc.player.setXRot(look[0]);
+                mc.player.setYRot(look[1]);
+                return 40;
+            });
+            TOUR.add(mc -> {
+                shot(mc, file);
+                return 5;
+            });
+        }
+    }
+
+    private static void skyMode(RocketConfig.SkyRenderingSystem mode) {
+        TOUR.add(mc -> {
+            RocketConfig.CLIENT.skyRenderingSystem.set(mode);
+            return 40;
+        });
+    }
+
+    private static void buildTour() {
+        TOUR.clear();
+        tourIndex = 0;
+        deadline = 2400;
+        float[] up = {-90, 0};
+        float[] high = {-45, 0};
+        float[] ahead = {-15, 180};
+        boolean atmospherics = net.neoforged.fml.ModList.get().isLoaded("aeronauticswinds");
+        if (atmospherics) {
+            // In deep space, the only place the Modern renderer draws. In the pack Atmospherics has no air there (its
+            // dimension_air files), so it never starts events there by itself; here they are forced.
+            commands("atmospherics event start meteor_shower", "atmospherics event start gigantic_jet", "tick sprint 1300");
+            sprintDone();
+            shots("atmos_space_modern", up, ahead);
+            skyMode(RocketConfig.SkyRenderingSystem.LEGACY);
+            shots("atmos_space_legacy", up, ahead);
+            skyMode(RocketConfig.SkyRenderingSystem.MODERN);
+        } else {
+            TOUR.add(mc -> {
+                check(true, "Create: Atmospherics not installed: its sky events skipped");
+                return 0;
+            });
+        }
+        // A planet: the overworld at night, at ground level and at 1,600 m (Cosmonautics' high-altitude sky).
+        commands("execute in minecraft:overworld run tp @s 0 100 -3000", "gamemode creative", "gamerule doDaylightCycle false",
+                "weather clear", "time set midnight");
+        arriveIn(net.minecraft.world.level.Level.OVERWORLD);
+        TOUR.add(mc -> {
+            mc.player.getAbilities().flying = true;
+            var post = foundry.veil.api.client.render.VeilRenderSystem.renderer().getPostProcessingManager();
+            var active = post.getActivePipelines().stream().map(e -> e.getPipeline().toString()).toList();
+            LOG.info("SMOKE Veil post pipelines active in the overworld: {}", active);
+            check(active.stream().noneMatch(id -> id.startsWith("rocketnautics:") && post.getPipeline(
+                            net.minecraft.resources.ResourceLocation.parse(id)) == null),
+                    "no missing Cosmonautics post pipeline left active in Veil (active: " + active + ")");
+            return 0;
+        });
+        if (atmospherics) {
+            commands("atmospherics event start meteor_shower", "atmospherics event start geomagnetic_storm", "tick sprint 1300");
+            sprintDone();
+            shots("atmos_night_ground", up, high, ahead);
+            commands("tp @s 0 1600 -3000");
+            TOUR.add(mc -> {
+                mc.player.getAbilities().flying = true;
+                return 100;
+            });
+            shots("atmos_night_high", up, high, ahead);
+            // The eclipse's moon crosses the sun around the middle of the event (4,200 to 5,400 ticks long): sprint it
+            // about 2,400 ticks in, starting the shorter halo and arc on the way.
+            commands("tp @s 0 100 -3000", "time set noon", "atmospherics event start solar_eclipse", "tick sprint 1650");
+            sprintDone();
+            commands("atmospherics event start sun_halo", "atmospherics event start circumzenithal_arc", "tick sprint 750");
+            sprintDone();
+            shots("atmos_day_ground", up, high);
+        }
+        // The End keeps its own sky: Cosmonautics must not turn it into the overworld's.
+        commands("execute in minecraft:the_end run tp @s 0 100 0");
+        arriveIn(net.minecraft.world.level.Level.END);
+        TOUR.add(mc -> {
+            mc.player.getAbilities().flying = true;
+            var skyType = mc.level.effects().skyType();
+            check(skyType == net.minecraft.client.renderer.DimensionSpecialEffects.SkyType.END,
+                    "the End's sky type is END (" + skyType + ")");
+            boolean mixed = java.util.Arrays.stream(net.minecraft.client.renderer.DimensionSpecialEffects.class.getDeclaredMethods())
+                    .anyMatch(m -> m.getName().contains("rocketnautics"));
+            check(!mixed, "no Cosmonautics mixin in DimensionSpecialEffects");
+            return 0;
+        });
+        shots("end_sky", high, ahead);
     }
 
     /** The canvas menu's entry whose text starts with prefix, as a right-click opens it. */

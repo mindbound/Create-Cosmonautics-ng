@@ -291,7 +291,8 @@ dependencies {
     shade('org.orekit:orekit:13.1.4')
 }
 
-sourceSets.main.resources { srcDir 'src/generated/resources' }
+// Datagen's hash cache (src/generated/resources/.cache) is not a resource: keep it out of the jar.
+sourceSets.main.resources { srcDir 'src/generated/resources'; exclude '.cache/**' }
 
 tasks.named('test', Test) {
     useJUnitPlatform()
