@@ -84,7 +84,7 @@ public final class SputnikStorageManager {
 
     /**
      * Saves a probe's graph as compressed NBT, in probe_graph.nbt. Written to a temporary file first, so a crash
-     * mid-write keeps the previous graph. (A graph.json.gz beside it is from the old ImGui editor: nothing reads it.)
+     * mid-write keeps the previous graph. (A graph.json.gz beside it is from an older editor: nothing reads it.)
      */
     public static void saveProbeGraph(MinecraftServer server, int sputnikId, CompoundTag graph) {
         synchronized (LOCK) {

@@ -14,6 +14,8 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.mojang.logging.LogUtils;
 import dev.devce.rocketnautics.client.ui.probe.ProbeEditorScreen;
 import dev.devce.rocketnautics.content.blocks.SputnikBlockEntity;
+import dev.devce.rocketnautics.content.blocks.mfd.cartridge.CartridgeManager;
+import dev.devce.rocketnautics.content.blocks.mfd.cartridge.ui.MFDCartridgeEditorScreen;
 import dev.devce.rocketnautics.content.sputnik.graph.node.AltitudeNode;
 import dev.devce.rocketnautics.content.sputnik.graph.node.AttitudeNode;
 import dev.devce.rocketnautics.content.sputnik.graph.node.GyrodyneNode;
@@ -239,7 +241,60 @@ public final class ClientSmoke {
                 wait = 5;
             }
             case 12 -> {
+                // The MFD cartridge studio (LDLib2): open a cartridge with main.lua and a module.
                 mc.setScreen(null);
+                var dir = CartridgeManager.getCartridgeDir(CARTRIDGE);
+                java.nio.file.Files.createDirectories(dir.resolve("lib"));
+                java.nio.file.Files.writeString(dir.resolve("main.lua"), MAIN_LUA);
+                java.nio.file.Files.writeString(dir.resolve("lib/util.lua"), "local M = {}\nfunction M.twice(x) return 2 * x end\nreturn M\n");
+                mc.setScreen(new MFDCartridgeEditorScreen(CARTRIDGE, net.minecraft.world.InteractionHand.MAIN_HAND));
+                step = 13;
+                wait = 20;
+            }
+            case 13 -> {
+                shot(mc, "smoke_5_cartridge_studio");
+                var studio = (MFDCartridgeEditorScreen) mc.screen;
+                java.util.List<?> open = studioField(studio, "openFiles");
+                check(open.size() == 1, "the studio opens main.lua by itself (open files: " + open.size() + ")");
+                var editor = (com.lowdragmc.lowdraglib2.gui.ui.elements.codeeditor.CodeEditor) field(open.getFirst(), "editor");
+                var tab = (com.lowdragmc.lowdraglib2.gui.ui.elements.Tab) field(open.getFirst(), "tab");
+                check(String.join("\n", editor.getValue()).equals(MAIN_LUA.stripTrailing()) || String.join("\n", editor.getValue()).equals(MAIN_LUA),
+                        "the code editor shows main.lua");
+                check(editor.getLanguage() != null && "Lua".equals(editor.getLanguage().getName()), "main.lua is highlighted as Lua");
+                editor.setValue((MAIN_LUA + "-- edited\n").split("\n", -1), true);
+                check(tab.text.getText().getString().endsWith("*"), "a changed file's tab shows * (" + tab.text.getText().getString() + ")");
+                editor.focus();
+                studio.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_S, 0, org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL);
+                var onDisk = java.nio.file.Files.readString(CartridgeManager.getCartridgeDir(CARTRIDGE).resolve("main.lua"));
+                check(onDisk.contains("-- edited"), "Ctrl+S saves the open file");
+                check(!tab.text.getText().getString().endsWith("*"), "the tab loses its * once saved");
+
+                var prompt = (com.lowdragmc.lowdraglib2.gui.ui.elements.TextField) field(studio, "prompt");
+                prompt.focus();
+                prompt.setText("require('lib.util').twice(21)", false);
+                studio.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER, 0, 0);
+                check(lastConsoleLine(studio).contains("= 42"), "the prompt runs Lua with the cartridge's require: " + lastConsoleLine(studio));
+                prompt.focus();
+                prompt.setText("os.execute", false);
+                studio.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER, 0, 0);
+                check(lastConsoleLine(studio).contains("= nil"), "the prompt is sandboxed (os.execute: " + lastConsoleLine(studio) + ")");
+
+                editor.focus();
+                editor.setValue(new String[] {"function (", "end"}, true);
+                studio.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_F5, 0, 0);
+                check(lastConsoleLine(studio).contains("[ERROR]"), "F5 reports a syntax error: " + lastConsoleLine(studio));
+                editor.setValue((MAIN_LUA + "-- closed\n").split("\n", -1), true);
+                var show = MFDCartridgeEditorScreen.class.getDeclaredMethod("showProperties");
+                show.setAccessible(true);
+                show.invoke(studio);
+                step = 14;
+                wait = 10;
+            }
+            case 14 -> {
+                shot(mc, "smoke_6_cartridge_properties");
+                mc.setScreen(null);
+                var onDisk = java.nio.file.Files.readString(CartridgeManager.getCartridgeDir(CARTRIDGE).resolve("main.lua"));
+                check(onDisk.contains("-- closed"), "closing the studio saves changed files");
                 finish(mc);
             }
             default -> {
@@ -255,6 +310,29 @@ public final class ClientSmoke {
             if (name != null && name.getString().startsWith(prefix) && node.getContent() != null) return node;
         }
         return null;
+    }
+
+    private static final String CARTRIDGE = "smoke_cart";
+    private static final String MAIN_LUA = "function init()\n  x = 1\nend\n\nfunction update()\n  clear(0x0C1018)\nend\n";
+
+    @SuppressWarnings("unchecked")
+    private static <T> T studioField(MFDCartridgeEditorScreen studio, String name) throws ReflectiveOperationException {
+        return (T) field(studio, name);
+    }
+
+    private static Object field(Object owner, String name) throws ReflectiveOperationException {
+        var f = owner.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(owner);
+    }
+
+    private static String lastConsoleLine(MFDCartridgeEditorScreen studio) throws ReflectiveOperationException {
+        var console = (com.lowdragmc.lowdraglib2.gui.ui.elements.ScrollerView) field(studio, "console");
+        var lines = console.getContentHost().getChildren();
+        if (lines.isEmpty()) return "";
+        var last = lines.getLast();
+        return last instanceof com.lowdragmc.lowdraglib2.gui.ui.elements.Label label && label.getValue() != null
+                ? label.getValue().getString() : String.valueOf(last);
     }
 
     private static GraphEditorView editor(Minecraft mc) throws ReflectiveOperationException {

@@ -54,4 +54,21 @@ public final class LuaSandbox {
 
         return globals;
     }
+
+    /**
+     * Adds an {@code os} table with only the clock and calendar functions ({@code clock}, {@code date},
+     * {@code difftime}, {@code time}): nothing that runs programs, touches files or reads the environment.
+     */
+    public static void installTimeOnlyOs(Globals globals) {
+        Globals scratch = new Globals();
+        scratch.load(new JseBaseLib());
+        scratch.load(new PackageLib());
+        scratch.load(new OsLib());
+        LuaValue full = scratch.get("os");
+        LuaTable os = new LuaTable();
+        for (String name : new String[] {"clock", "date", "difftime", "time"}) {
+            os.set(name, full.get(name));
+        }
+        globals.set("os", os);
+    }
 }

@@ -5,6 +5,8 @@ import dev.devce.rocketnautics.content.blocks.mfd.MFDCanvas;
 import dev.devce.rocketnautics.content.blocks.mfd.MFDInputManager;
 import dev.devce.rocketnautics.content.blocks.mfd.MFDProgram;
 import dev.devce.rocketnautics.content.blocks.mfd.cartridge.CartridgeManager;
+import dev.devce.rocketnautics.lua.FolderRequire;
+import dev.devce.rocketnautics.lua.LuaSandbox;
 import org.luaj.vm2.Globals;
 import org.luaj.vm2.LuaError;
 import org.luaj.vm2.LuaTable;
@@ -14,7 +16,6 @@ import org.luaj.vm2.lib.OneArgFunction;
 import org.luaj.vm2.lib.ThreeArgFunction;
 import org.luaj.vm2.lib.VarArgFunction;
 import org.luaj.vm2.lib.ZeroArgFunction;
-import org.luaj.vm2.lib.jse.JsePlatform;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -48,11 +49,10 @@ public class CartridgeProgram implements MFDProgram {
 
     private LuaTable loadImageTable(String path) {
         return imageTableCache.computeIfAbsent(path, p -> {
-            Path file = CartridgeManager.getCartridgeDir(cartridgeId).resolve(p);
-            if (!Files.exists(file)) {
-                file = CartridgeManager.getCartridgeDir(cartridgeId).resolve("assets").resolve(p);
-            }
-            if (!Files.exists(file)) return null;
+            Path dir = CartridgeManager.getCartridgeDir(cartridgeId);
+            Path file = insideFolder(dir, p);
+            if (file == null) file = insideFolder(dir.resolve("assets"), p);
+            if (file == null) return null;
 
             try (InputStream is = Files.newInputStream(file)) {
                 BufferedImage bImg = ImageIO.read(is);
@@ -91,20 +91,11 @@ public class CartridgeProgram implements MFDProgram {
             if (globals == null || modified > lastFileModified) {
                 lastFileModified = modified;
                 imageTableCache.clear();
-                globals = JsePlatform.standardGlobals();
-
-                globals.finder = (filename) -> {
-                    String clean = filename.endsWith(".lua") ? filename : filename + ".lua";
-                    Path t = cartridgeDir.resolve(clean);
-                    if (Files.exists(t)) {
-                        try { return Files.newInputStream(t); } catch (IOException ignored) {}
-                    }
-                    Path a = cartridgeDir.resolve("assets").resolve(clean);
-                    if (Files.exists(a)) {
-                        try { return Files.newInputStream(a); } catch (IOException ignored) {}
-                    }
-                    return null;
-                };
+                // Sandboxed: a cartridge can be someone else's (or come with a downloaded world), so no io, no
+                // os beyond the clock, no luajava, and require loads only the cartridge's own .lua files.
+                globals = LuaSandbox.createSandboxedGlobals();
+                LuaSandbox.installTimeOnlyOs(globals);
+                FolderRequire.install(globals, cartridgeDir, cartridgeDir.resolve("assets"));
 
                 bindApi(globals, canvas);
 
@@ -261,6 +252,18 @@ public class CartridgeProgram implements MFDProgram {
     }
 
     
+    /** The file at this relative path in the folder, or null when there is none or the path leads outside it. */
+    private static Path insideFolder(Path folder, String relative) {
+        try {
+            Path base = folder.toAbsolutePath().normalize();
+            Path file = base.resolve(relative.replace('\\', '/').trim()).normalize();
+            if (!file.startsWith(base) || !Files.isRegularFile(file)) return null;
+            return file.toRealPath().startsWith(base.toRealPath()) ? file : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private Path resolveAssetPath(String name) {
         if (name == null || name.trim().isEmpty()) return null;
         String clean = name.replace('\\', '/').trim();
