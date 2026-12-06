@@ -6,8 +6,6 @@ import dev.devce.rocketnautics.RocketNautics;
 import dev.devce.rocketnautics.content.RocketDimensions;
 import dev.devce.rocketnautics.content.orbit.DeepSpaceData;
 import dev.devce.rocketnautics.content.orbit.universe.CubePlanet;
-import net.irisshaders.iris.Iris;
-import net.irisshaders.iris.config.IrisConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
@@ -15,26 +13,13 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.orekit.time.AbsoluteDate;
 
 @EventBusSubscriber(modid = RocketNautics.MODID, value = Dist.CLIENT)
 public final class SpaceRenderer {
 
-    private static Boolean queuedShaderState = null;
-    private static boolean shadersSuppressed = false;
-    /** Iris is optional: its classes are only touched through {@link IrisShaders}, and only when it is loaded. */
-    private static final boolean IRIS = ModList.get().isLoaded("iris");
-
-    @SubscribeEvent
-    public static void onClientTick(ClientTickEvent.Post e) {
-        if (queuedShaderState == null) return;
-        if (IRIS) IrisShaders.setEnabled(queuedShaderState);
-        queuedShaderState = null;
-    }
     @SubscribeEvent
     public static void onRenderLevelStage(RenderLevelStageEvent e) {
         boolean isModern = dev.devce.rocketnautics.RocketConfig.CLIENT.skyRenderingSystem.get() == dev.devce.rocketnautics.RocketConfig.SkyRenderingSystem.MODERN;
@@ -49,11 +34,6 @@ public final class SpaceRenderer {
         ResourceKey<Level> dimension = mc.level.dimension();
 
         if (dimension == RocketDimensions.DEEP_SPACE || RocketConfig.CLIENT.enableCustomSky.get()) {
-            if (IRIS && IrisShaders.enabled()) {
-                queuedShaderState = false;
-                shadersSuppressed = true;
-            }
-
             float partial = e.getPartialTick().getGameTimeDeltaPartialTick(true);
             AbsoluteDate date = UniverseHelper.getRenderDate(partial);
 
@@ -96,27 +76,6 @@ public final class SpaceRenderer {
             }
 
             ps.popPose();
-        } else {
-            if (shadersSuppressed) {
-                queuedShaderState = true;
-                shadersSuppressed = false;
-            }
-        }
-    }
-
-    /** Iris's shader switch. Loaded only when Iris is, so the client starts without it. */
-    private static final class IrisShaders {
-        static boolean enabled() {
-            return Iris.getIrisConfig().areShadersEnabled();
-        }
-
-        static void setEnabled(boolean enabled) {
-            try {
-                IrisConfig config = Iris.getIrisConfig();
-                config.setShadersEnabled(enabled);
-                config.save();
-                Iris.reload();
-            } catch (Exception ignored) {}
         }
     }
 }

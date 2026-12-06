@@ -78,14 +78,6 @@ repositories {
             includeGroup "com.lowdragmc.kilagraph"
         }
     }
-
-    maven {
-        url "https://maven.caffeinemc.net/releases"
-    }
-
-    maven {
-        url "https://maven.su5ed.dev/releases/"
-    }
 }
 
 def devUsername = "Dev${new Random().nextInt(10000)}"
@@ -168,7 +160,8 @@ neoForge {
         }
 
         // Client smoke test of the Sputnik probe editor (./gradlew runClientSmoke): joins the singleplayer world
-        // "smoke" in run-smoke/saves (needs -PnoIris), drives the editor, writes run-smoke/smoke-result.txt and screenshots, and quits.
+        // "smoke" in run-smoke/saves, drives the editor and the cartridge studio, photographs the deep-space sky, writes
+        // run-smoke/smoke-result.txt and screenshots, and quits.
         clientSmoke {
             client()
             loadedMods = [mods.rocketnautics, mods.rocketnautics_gametest]
@@ -296,18 +289,6 @@ dependencies {
 
     shade("org.luaj:luaj-jse:3.0.1")
     shade('org.orekit:orekit:13.1.4')
-
-// TODO: fix loading
-
-//    runtimeOnly("net.caffeinemc:sodium-neoforge:${sodium_version}")
-//    runtimeOnly("maven.modrinth:sodium:mc1.21.1-0.8.12-alpha.1-neoforge")
-
-    // Iris needs Sodium, which doesn't load in dev runs (above), and then the client crashes at startup.
-    // -PnoIris leaves Iris out of dev runs, so a dev client starts (the client smoke test, runClientSmoke).
-    if (!project.hasProperty('noIris')) {
-        runtimeOnly("maven.modrinth:iris:${iris_version}")
-    }
-    compileOnly("maven.modrinth:iris:${iris_version}")
 }
 
 sourceSets.main.resources { srcDir 'src/generated/resources' }

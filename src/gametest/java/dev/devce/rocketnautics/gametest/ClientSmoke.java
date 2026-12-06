@@ -12,7 +12,10 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.graph.GraphModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ICustomNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.mojang.logging.LogUtils;
+import dev.devce.rocketnautics.RocketConfig;
+import dev.devce.rocketnautics.client.render.spaceRenderer.UniverseHelper;
 import dev.devce.rocketnautics.client.ui.probe.ProbeEditorScreen;
+import dev.devce.rocketnautics.content.RocketDimensions;
 import dev.devce.rocketnautics.content.blocks.SputnikBlockEntity;
 import dev.devce.rocketnautics.content.blocks.mfd.cartridge.CartridgeManager;
 import dev.devce.rocketnautics.content.blocks.mfd.cartridge.ui.MFDCartridgeEditorScreen;
@@ -54,7 +57,8 @@ import java.util.concurrent.TimeUnit;
  * Dev-only client smoke test of the Sputnik probe's LDLib2 editor, through the real packets and screen: places a
  * probe next to the player, opens the editor, builds Altitude + 1 into a Display named "Altitude plus one", closes
  * it (which saves), checks the probe runs the graph, then reopens it and checks the name and the live values.
- * Screenshots go to the run's screenshots folder, the verdict to smoke-result.txt. Runs only with
+ * Then the MFD cartridge studio, and last the deep-space sky: orbit the overworld and photograph it with the Modern and
+ * the Legacy sky renderer. Screenshots go to the run's screenshots folder, the verdict to smoke-result.txt. Runs only with
  * {@code -Drocketnautics.clientSmoke=true}, in a singleplayer world ({@code ./gradlew runClientSmoke}).
  */
 @EventBusSubscriber(modid = "rocketnautics_gametest", value = Dist.CLIENT)
@@ -70,6 +74,7 @@ public final class ClientSmoke {
     private static int wait;
     private static int deadline;
     private static boolean done;
+    private static boolean skyShotPending;
     private static final List<String> failures = new ArrayList<>();
     private static final List<String> notes = new ArrayList<>();
 
@@ -295,7 +300,51 @@ public final class ClientSmoke {
                 mc.setScreen(null);
                 var onDisk = java.nio.file.Files.readString(CartridgeManager.getCartridgeDir(CARTRIDGE).resolve("main.lua"));
                 check(onDisk.contains("-- closed"), "closing the studio saves changed files");
-                finish(mc);
+                step = 15;
+                wait = 20;
+            }
+            // The sky: orbit the overworld, then photograph three directions with each sky mode (screenshots
+            // sky_modern_0..2 and sky_legacy_0..2). Nothing is checked about the pictures themselves.
+            case 15 -> {
+                var server = mc.getSingleplayerServer();
+                var player = server.getPlayerList().getPlayer(mc.player.getUUID());
+                server.execute(() -> server.getCommands().performPrefixedCommand(
+                        server.createCommandSourceStack().withEntity(player).withPermission(4), "cosmo orbit overworld"));
+                step = 16;
+                deadline = 1200;
+            }
+            case 16 -> {
+                if (mc.level.dimension() == RocketDimensions.DEEP_SPACE && UniverseHelper.hasReceivedPosition()) {
+                    check(true, "in deep space with a position from the server");
+                    RocketConfig.CLIENT.skyRenderingSystem.set(RocketConfig.SkyRenderingSystem.MODERN);
+                    step = 17;
+                    wait = 200;
+                } else if (--deadline <= 0) {
+                    check(false, "reached deep space (in " + mc.level.dimension().location() + ")");
+                    finish(mc);
+                }
+            }
+            case 17, 18, 19, 20, 21, 22 -> {
+                int shotIndex = step - 17;
+                boolean legacy = shotIndex >= 3;
+                if (skyShotPending) {
+                    shot(mc, "sky_" + (legacy ? "legacy" : "modern") + "_" + shotIndex % 3);
+                    skyShotPending = false;
+                    step++;
+                    if (step == 20) {
+                        RocketConfig.CLIENT.skyRenderingSystem.set(RocketConfig.SkyRenderingSystem.LEGACY);
+                        wait = 60;
+                    } else if (step == 23) {
+                        RocketConfig.CLIENT.skyRenderingSystem.set(RocketConfig.SkyRenderingSystem.MODERN);
+                        finish(mc);
+                    }
+                    return;
+                }
+                float[] look = SKY_LOOKS[shotIndex % 3];
+                mc.player.setXRot(look[0]);
+                mc.player.setYRot(look[1]);
+                skyShotPending = true;
+                wait = 40;
             }
             default -> {
             }
@@ -311,6 +360,9 @@ public final class ClientSmoke {
         }
         return null;
     }
+
+    /** Pitch and yaw of the sky screenshots: down, ahead, up and to the side. */
+    private static final float[][] SKY_LOOKS = {{90, 0}, {0, 0}, {-60, 90}};
 
     private static final String CARTRIDGE = "smoke_cart";
     private static final String MAIN_LUA = "function init()\n  x = 1\nend\n\nfunction update()\n  clear(0x0C1018)\nend\n";
