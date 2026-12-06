@@ -5,6 +5,7 @@ import dev.devce.rocketnautics.content.sputnik.model.SputnikGraph;
 import dev.devce.rocketnautics.content.sputnik.model.SputnikLink;
 import dev.devce.rocketnautics.content.sputnik.model.SputnikNode;
 import dev.devce.rocketnautics.content.sputnik.model.SputnikPin;
+import dev.devce.rocketnautics.content.sputnik.network.SputnikRuntimeSnapshot;
 import dev.devce.rocketnautics.content.sputnik.network.SputnikSaveGraphPayload;
 import dev.devce.rocketnautics.content.sputnik.node.INodeHandler;
 import dev.devce.rocketnautics.content.sputnik.node.SputnikNodeRegistry;
@@ -81,6 +82,13 @@ public final class SputnikNodeGraphPanel {
     private static long lastSavedTime = 0;
     private static int currentSputnikId = 0;
 
+    // Renaming a node: the node context menu's "Rename..." opens a small modal next frame.
+    private static int renamingNodeId = -1;
+    private static boolean renamePopupPending = false;
+    private static boolean renameCancelRequested = false;
+    private static boolean renameFocusPending = false;
+    private static final ImString renameBuffer = new ImString(64);
+
     private SputnikNodeGraphPanel() {
     }
 
@@ -92,7 +100,11 @@ public final class SputnikNodeGraphPanel {
         if (graph == null) return;
         currentSputnikId = sputnikId;
 
-        graph.evaluate(blockEntity);
+        // Preview only: run the nodes that are safe on the client, and show the server's values for the rest.
+        // The editor used to run the whole graph here every frame, so sensors and actuators showed the client's
+        // numbers (0 for anything the client can't see) and, in single-player, its Sputnik Link and Satellite
+        // Comms nodes wrote into the server's link and channel state from the render thread.
+        graph.evaluatePreview(SputnikRuntimeSnapshot.getOnClient(pos));
 
         ImGuiIO io = ImGui.getIO();
 
@@ -161,6 +173,8 @@ public final class SputnikNodeGraphPanel {
 
             handleNodeContextMenu(graph);
 
+            handleRenamePopup(graph);
+
             handleCanvasContextMenu(graph, originX, originY, io, zoom);
 
             if (!io.getWantTextInput()) {
@@ -203,7 +217,7 @@ public final class SputnikNodeGraphPanel {
 
             ImGui.separator();
             if (ImGui.menuItem("Close & Save", "Esc")) {
-                saveGraphToServer(graph, sputnikId, pos);
+                // Closing saves (SputnikImGuiScreen.removed).
                 if (mc.screen != null) {
                     mc.screen.onClose();
                 }
@@ -238,22 +252,9 @@ public final class SputnikNodeGraphPanel {
         }
 
         if (ImGui.beginMenu("Add")) {
-            Map<String, List<INodeHandler>> categories = SputnikNodeRegistry.getByCategory();
-            for (Map.Entry<String, List<INodeHandler>> entry : categories.entrySet()) {
-                if (ImGui.beginMenu(entry.getKey())) {
-                    for (INodeHandler h : entry.getValue()) {
-                        if (ImGui.menuItem(h.getTitle())) {
-                            float spawnX = (140.0f - graph.getPanX()) / Math.max(0.05f, graph.getZoom());
-                            float spawnY = (140.0f - graph.getPanY()) / Math.max(0.05f, graph.getZoom());
-                            SputnikNode node = new SputnikNode(graph.allocateNodeId(), h.getTypeId(), spawnX, spawnY);
-                            graph.addNode(node);
-                            selectedNodeIds.clear();
-                            selectedNodeIds.add(node.getId());
-                        }
-                    }
-                    ImGui.endMenu();
-                }
-            }
+            float spawnX = (140.0f - graph.getPanX()) / Math.max(0.05f, graph.getZoom());
+            float spawnY = (140.0f - graph.getPanY()) / Math.max(0.05f, graph.getZoom());
+            renderAddMenuEntries(graph, spawnX, spawnY, "");
             ImGui.endMenu();
         }
 
@@ -1456,6 +1457,16 @@ public final class SputnikNodeGraphPanel {
                 ImGui.textColored(0.4f, 0.8f, 1.0f, 1.0f, node.getTitle());
                 ImGui.separator();
 
+                if (ImGui.menuItem("Rename...")) {
+                    startRename(node);
+                }
+                INodeHandler h = SputnikNodeRegistry.get(node.getTypeId());
+                if (h != null && !h.getTitle().equals(node.getTitle())) {
+                    if (ImGui.menuItem("Reset Name (" + h.getTitle() + ")")) {
+                        node.setTitle(h.getTitle());
+                        node.recalculateDimensions();
+                    }
+                }
                 if (ImGui.menuItem("Duplicate (Shift+D)")) {
                     duplicateSelected(graph);
                 }
@@ -1475,6 +1486,115 @@ public final class SputnikNodeGraphPanel {
         }
     }
 
+    /**
+     * The node list of both Add menus: pinned node types first, then every category. Right-click an entry to pin
+     * or unpin it (kept in {@link SputnikFavorites}, so pins survive closing the world).
+     */
+    private static void renderAddMenuEntries(SputnikGraph graph, float spawnX, float spawnY, String prefix) {
+        List<String> favorites = SputnikFavorites.all();
+        List<INodeHandler> pinned = new ArrayList<>();
+        for (String typeId : favorites) {
+            INodeHandler h = SputnikNodeRegistry.get(typeId);
+            if (h != null) pinned.add(h);
+        }
+        if (!pinned.isEmpty()) {
+            ImGui.textDisabled("Pinned");
+            for (INodeHandler h : pinned) {
+                addMenuEntry(graph, h, spawnX, spawnY, prefix, "##pinned");
+            }
+            ImGui.separator();
+        }
+
+        Map<String, List<INodeHandler>> categories = SputnikNodeRegistry.getByCategory();
+        for (Map.Entry<String, List<INodeHandler>> entry : categories.entrySet()) {
+            if (ImGui.beginMenu(entry.getKey())) {
+                for (INodeHandler h : entry.getValue()) {
+                    addMenuEntry(graph, h, spawnX, spawnY, prefix, "");
+                }
+                ImGui.endMenu();
+            }
+        }
+    }
+
+    private static void addMenuEntry(SputnikGraph graph, INodeHandler h, float spawnX, float spawnY, String prefix, String idSuffix) {
+        boolean pinned = SputnikFavorites.isFavorite(h.getTypeId());
+        String label = prefix + h.getTitle() + (pinned ? "  *" : "") + idSuffix + "##add_" + h.getTypeId();
+        if (ImGui.menuItem(label)) {
+            SputnikNode node = new SputnikNode(graph.allocateNodeId(), h.getTypeId(), spawnX, spawnY);
+            graph.addNode(node);
+            selectedNodeIds.clear();
+            selectedNodeIds.add(node.getId());
+        }
+        if (ImGui.isItemHovered()) {
+            if (ImGui.isMouseClicked(ImGuiMouseButton.Right)) {
+                SputnikFavorites.toggle(h.getTypeId());
+            }
+            ImGui.setTooltip(pinned ? "Right-click to unpin" : "Right-click to pin to the top of this menu");
+        }
+    }
+
+    private static void startRename(SputnikNode node) {
+        renamingNodeId = node.getId();
+        renameBuffer.set(node.getTitle());
+        renamePopupPending = true;
+        renameFocusPending = true;
+        renameCancelRequested = false;
+    }
+
+    /** Esc while renaming cancels the rename instead of closing the editor. Returns whether a rename was open. */
+    public static boolean cancelRename() {
+        if (renamingNodeId == -1) return false;
+        renameCancelRequested = true;
+        return true;
+    }
+
+    private static void handleRenamePopup(SputnikGraph graph) {
+        if (renamePopupPending) {
+            ImGui.openPopup("Rename Node");
+            renamePopupPending = false;
+        }
+        if (ImGui.beginPopupModal("Rename Node", imgui.flag.ImGuiWindowFlags.AlwaysAutoResize)) {
+            SputnikNode node = graph.findNode(renamingNodeId);
+            boolean close = node == null || renameCancelRequested;
+            if (!close) {
+                ImGui.text("Name (empty for the default):");
+                ImGui.pushItemWidth(240.0f);
+                if (renameFocusPending) {
+                    ImGui.setKeyboardFocusHere();
+                    renameFocusPending = false;
+                }
+                boolean enter = ImGui.inputText("##rename", renameBuffer,
+                        imgui.flag.ImGuiInputTextFlags.EnterReturnsTrue | imgui.flag.ImGuiInputTextFlags.AutoSelectAll);
+                ImGui.popItemWidth();
+                boolean ok = ImGui.button("OK", 110.0f, 0.0f);
+                ImGui.sameLine();
+                boolean cancel = ImGui.button("Cancel", 110.0f, 0.0f);
+                if (enter || ok) {
+                    String name = renameBuffer.get().trim();
+                    INodeHandler h = SputnikNodeRegistry.get(node.getTypeId());
+                    if (name.isEmpty()) {
+                        name = h != null ? h.getTitle() : node.getTypeId();
+                    }
+                    node.setTitle(name);
+                    node.recalculateDimensions();
+                    close = true;
+                } else if (cancel) {
+                    close = true;
+                }
+            }
+            if (close) {
+                renamingNodeId = -1;
+                renameCancelRequested = false;
+                ImGui.closeCurrentPopup();
+            }
+            ImGui.endPopup();
+        } else if (renamingNodeId != -1 && !renamePopupPending) {
+            // The modal went away some other way.
+            renamingNodeId = -1;
+            renameCancelRequested = false;
+        }
+    }
+
     private static void handleCanvasContextMenu(SputnikGraph graph, float originX, float originY, ImGuiIO io, float zoom) {
         if (ImGui.isMouseClicked(ImGuiMouseButton.Right) && !isMouseOverAnyNode(graph, originX, originY, io.getMousePosX(), io.getMousePosY(), zoom) && !isBoxSelecting) {
             ImGui.openPopup("CanvasContextMenu");
@@ -1487,23 +1607,7 @@ public final class SputnikNodeGraphPanel {
             ImGui.textColored(0.4f, 0.8f, 1.0f, 1.0f, "Create Cosmonautics Nodes");
             ImGui.separator();
 
-            Map<String, List<INodeHandler>> categories = SputnikNodeRegistry.getByCategory();
-            for (Map.Entry<String, List<INodeHandler>> entry : categories.entrySet()) {
-                String category = entry.getKey();
-                List<INodeHandler> handlers = entry.getValue();
-
-                if (ImGui.beginMenu(category)) {
-                    for (INodeHandler handler : handlers) {
-                        if (ImGui.menuItem("+ " + handler.getTitle())) {
-                            SputnikNode node = new SputnikNode(graph.allocateNodeId(), handler.getTypeId(), spawnX, spawnY);
-                            graph.addNode(node);
-                            selectedNodeIds.clear();
-                            selectedNodeIds.add(node.getId());
-                        }
-                    }
-                    ImGui.endMenu();
-                }
-            }
+            renderAddMenuEntries(graph, spawnX, spawnY, "+ ");
 
             ImGui.separator();
             if (ImGui.menuItem("Reset Default Graph")) {

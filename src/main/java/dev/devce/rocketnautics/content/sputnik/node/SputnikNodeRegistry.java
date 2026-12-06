@@ -32,6 +32,7 @@ public final class SputnikNodeRegistry {
         register(new SensorAltitudeHandler());
         register(new SensorVelocityHandler());
         register(new SensorAttitudeHandler());
+        register(new SensorMassHandler());
 
         register(new DisplayHandler("display", "Display", ImColor.rgb(40, 140, 110)));
         register(new DisplayHandler("display_bridge", "Display Bridge", ImColor.rgb(168, 72, 72)));
@@ -62,6 +63,7 @@ public final class SputnikNodeRegistry {
     }
 
     private static class ConstantNumberHandler implements INodeHandler {
+        public boolean runsInEditor() { return true; }
         public String getTypeId() { return "constant_number"; }
         public String getTitle() { return "Number"; }
         public String getCategory() { return "Constants"; }
@@ -76,6 +78,7 @@ public final class SputnikNodeRegistry {
     }
 
     private static class ConstantStringHandler implements INodeHandler {
+        public boolean runsInEditor() { return true; }
         public String getTypeId() { return "constant_string"; }
         public String getTitle() { return "String"; }
         public String getCategory() { return "Constants"; }
@@ -90,6 +93,7 @@ public final class SputnikNodeRegistry {
     }
 
     private static class ConstantBooleanHandler implements INodeHandler {
+        public boolean runsInEditor() { return true; }
         public String getTypeId() { return "constant_boolean"; }
         public String getTitle() { return "Boolean"; }
         public String getCategory() { return "Constants"; }
@@ -104,6 +108,7 @@ public final class SputnikNodeRegistry {
     }
 
     private static class MathAddHandler implements INodeHandler {
+        public boolean runsInEditor() { return true; }
         public String getTypeId() { return "math_add"; }
         public String getTitle() { return "Add"; }
         public String getCategory() { return "Math"; }
@@ -125,6 +130,7 @@ public final class SputnikNodeRegistry {
     }
 
     private static class MathSubtractHandler implements INodeHandler {
+        public boolean runsInEditor() { return true; }
         public String getTypeId() { return "math_subtract"; }
         public String getTitle() { return "Subtract"; }
         public String getCategory() { return "Math"; }
@@ -146,6 +152,7 @@ public final class SputnikNodeRegistry {
     }
 
     private static class MathMultiplyHandler implements INodeHandler {
+        public boolean runsInEditor() { return true; }
         public String getTypeId() { return "math_multiply"; }
         public String getTitle() { return "Multiply"; }
         public String getCategory() { return "Math"; }
@@ -167,6 +174,7 @@ public final class SputnikNodeRegistry {
     }
 
     private static class MathDivideHandler implements INodeHandler {
+        public boolean runsInEditor() { return true; }
         public String getTypeId() { return "math_divide"; }
         public String getTitle() { return "Divide"; }
         public String getCategory() { return "Math"; }
@@ -188,6 +196,7 @@ public final class SputnikNodeRegistry {
     }
 
     private static class LogicCompareHandler implements INodeHandler {
+        public boolean runsInEditor() { return true; }
         public String getTypeId() { return "logic_compare"; }
         public String getTitle() { return "Compare"; }
         public String getCategory() { return "Logic"; }
@@ -215,6 +224,7 @@ public final class SputnikNodeRegistry {
     }
 
     private static class LogicAndHandler implements INodeHandler {
+        public boolean runsInEditor() { return true; }
         public String getTypeId() { return "logic_and"; }
         public String getTitle() { return "AND"; }
         public String getCategory() { return "Logic"; }
@@ -236,6 +246,7 @@ public final class SputnikNodeRegistry {
     }
 
     private static class LogicOrHandler implements INodeHandler {
+        public boolean runsInEditor() { return true; }
         public String getTypeId() { return "logic_or"; }
         public String getTitle() { return "OR"; }
         public String getCategory() { return "Logic"; }
@@ -257,6 +268,7 @@ public final class SputnikNodeRegistry {
     }
 
     private static class LogicNotHandler implements INodeHandler {
+        public boolean runsInEditor() { return true; }
         public String getTypeId() { return "logic_not"; }
         public String getTitle() { return "NOT"; }
         public String getCategory() { return "Logic"; }
@@ -350,7 +362,33 @@ public final class SputnikNodeRegistry {
         }
     }
 
+    /**
+     * The ship's mass from Sable's mass tracker, read on the server (the client has no mass tracker, which is why the
+     * old editor's Mass Sensor always showed 0). "On Ship" is false, and the mass 0, when the probe isn't on an
+     * assembled ship.
+     */
+    private static class SensorMassHandler implements INodeHandler {
+        public String getTypeId() { return "sensor_mass"; }
+        public String getTitle() { return "Mass"; }
+        public String getCategory() { return "Sensors"; }
+        public int getHeaderColor() { return ImColor.rgb(90, 70, 150); }
+        public List<SputnikPin> createInputs() { return List.of(); }
+        public List<SputnikPin> createOutputs() {
+            return List.of(
+                    new SputnikPin("mass", "Mass", PinType.NUMBER, false),
+                    new SputnikPin("on_ship", "On Ship", PinType.BOOLEAN, false)
+            );
+        }
+        public void execute(SputnikNode node, NodeExecutionContext ctx) {
+            var be = ctx.getBlockEntity();
+            boolean onShip = be != null && be.getSubLevel() != null;
+            ctx.setOutput("mass", be != null ? be.getShipMass() : 0.0);
+            ctx.setOutput("on_ship", onShip);
+        }
+    }
+
     private static class DisplayHandler implements INodeHandler {
+        public boolean runsInEditor() { return true; }
         private final String typeId;
         private final String title;
         private final int headerColor;

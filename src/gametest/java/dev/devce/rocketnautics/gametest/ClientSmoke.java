@@ -1,0 +1,236 @@
+package dev.devce.rocketnautics.gametest;
+
+import com.lowdragmc.kilagraph.blueprint.nodes.math.AddNode;
+import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.Node;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphEditorView;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.command.ElementRenameColorCommands;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.itemlibrary.GraphNodeCreationData;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.SpawnFlags;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.graph.CustomGraphModelImpl;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.graph.GraphModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ICustomNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
+import com.mojang.logging.LogUtils;
+import dev.devce.rocketnautics.client.ui.probe.ProbeEditorScreen;
+import dev.devce.rocketnautics.content.blocks.SputnikBlockEntity;
+import dev.devce.rocketnautics.content.sputnik.graph.node.AltitudeNode;
+import dev.devce.rocketnautics.content.sputnik.graph.node.DisplayNode;
+import dev.devce.rocketnautics.content.sputnik.network.SputnikOpenRequestPayload;
+import dev.devce.rocketnautics.content.sputnik.storage.SputnikStorageManager;
+import dev.devce.rocketnautics.registry.RocketBlocks;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.BackupConfirmScreen;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
+import org.joml.Vector2f;
+import org.slf4j.Logger;
+
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Dev-only client smoke test of the Sputnik probe's LDLib2 editor, through the real packets and screen: places a
+ * probe next to the player, opens the editor, builds Altitude + 1 into a Display named "Altitude plus one", closes
+ * it (which saves), checks the probe runs the graph, then reopens it and checks the name and the live values.
+ * Screenshots go to the run's screenshots folder, the verdict to smoke-result.txt. Runs only with
+ * {@code -Drocketnautics.clientSmoke=true}, in a singleplayer world ({@code ./gradlew runClientSmoke}).
+ */
+@EventBusSubscriber(modid = "rocketnautics_gametest", value = Dist.CLIENT, bus = EventBusSubscriber.Bus.GAME)
+public final class ClientSmoke {
+
+    private static final boolean ENABLED = Boolean.getBoolean("rocketnautics.clientSmoke");
+    private static final Logger LOG = LogUtils.getLogger();
+    private static final String LABEL = "smoke";
+    private static final String NAME = "Altitude plus one";
+
+    private static volatile BlockPos probePos;
+    private static int step;
+    private static int wait;
+    private static int deadline;
+    private static boolean done;
+    private static final List<String> failures = new ArrayList<>();
+    private static final List<String> notes = new ArrayList<>();
+
+    private ClientSmoke() {}
+
+    @SubscribeEvent
+    static void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
+        if (!ENABLED) return;
+        var player = event.getEntity();
+        var pos = player.blockPosition().offset(2, 0, 0);
+        player.level().setBlock(pos, RocketBlocks.SPUTNIK.get().defaultBlockState(), 3);
+        probePos = pos;
+        LOG.info("SMOKE placed a probe at {}", pos);
+    }
+
+    @SubscribeEvent
+    static void onClientTick(ClientTickEvent.Post event) {
+        if (!ENABLED || done) return;
+        var mc = Minecraft.getInstance();
+        if (mc.screen instanceof BackupConfirmScreen confirm) {
+            // The game-test world has experimental features on: load it without a backup.
+            for (var child : confirm.children()) {
+                if (child instanceof Button button && button.getMessage().getContents() instanceof TranslatableContents key
+                        && key.getKey().equals("selectWorld.backupJoinSkipButton")) {
+                    button.onPress();
+                    return;
+                }
+            }
+        }
+        if (mc.player == null || probePos == null) return;
+        if (wait > 0) {
+            wait--;
+            return;
+        }
+        try {
+            advance(mc);
+        } catch (Throwable t) {
+            LOG.error("SMOKE step {} threw", step, t);
+            failures.add("step " + step + " threw " + t);
+            finish(mc);
+        }
+    }
+
+    private static void advance(Minecraft mc) throws Exception {
+        switch (step) {
+            case 0 -> { // let the chunk and the probe's block entity reach the client
+                step = 1;
+                wait = 60;
+            }
+            case 1, 7 -> {
+                PacketDistributor.sendToServer(new SputnikOpenRequestPayload(probePos, false));
+                step++;
+                deadline = 200;
+            }
+            case 2, 8 -> {
+                if (mc.screen instanceof ProbeEditorScreen) {
+                    step++;
+                    wait = 60;
+                } else if (--deadline <= 0) {
+                    failures.add("the editor did not open (screen: " + mc.screen + ")");
+                    finish(mc);
+                }
+            }
+            case 3 -> {
+                shot(mc, "smoke_1_new_editor");
+                var editor = editor(mc);
+                notes.add("new probe opens with " + editor.getGraph().graphModel.getNodeModels().size() + " nodes");
+                var model = editor.getGraph().graphModel;
+                var altitude = addNode(model, AltitudeNode.class, 0, 0);
+                var add = addNode(model, AddNode.class, 220, 0);
+                var display = addNode(model, DisplayNode.class, 440, 0);
+                add.getInputConstantsById().get("in2").setValue(1f);
+                for (var option : display.getNodeOptions()) {
+                    if (option.id.equals("label")) display.getInputConstantsById().get(option.portModel.getUniqueName()).setValue(LABEL);
+                }
+                display.defineNode();
+                model.createWire(add.getInputsById().get("in1"), altitude.getOutputsById().get("altitude"));
+                model.createWire(display.getInputsById().get("value"), add.getOutputsById().get("out"));
+                editor.getCurrentView().rebuildGraphUI();
+                // Renamed the way a double-click on the title does it.
+                notes.add("Display renamable: " + display.isRenamable());
+                editor.getCurrentView().dispatchCommand(new ElementRenameColorCommands.RenameElementCommand(display, NAME));
+                step = 4;
+                wait = 20;
+            }
+            case 4 -> {
+                var display = find(editor(mc).getGraph().graphModel, DisplayNode.class);
+                check(NAME.equals(display.getTitle().getString()), "title right after the rename: " + display.getTitle().getString());
+                shot(mc, "smoke_2_edited");
+                mc.setScreen(null); // closing saves
+                step = 5;
+                wait = 40;
+            }
+            case 5 -> {
+                var server = mc.getSingleplayerServer();
+                String verdict = server.submit(() -> {
+                    var level = server.getPlayerList().getPlayers().get(0).serverLevel();
+                    if (!(level.getBlockEntity(probePos) instanceof SputnikBlockEntity probe)) return "no probe";
+                    if (probe.getProbeRuntime() == null) return "the probe has no graph after the close";
+                    if (SputnikStorageManager.loadProbeGraph(server, probe.getSputnikId()) == null) return "no probe_graph.nbt saved";
+                    String shown = probe.getDisplayBridge().get(LABEL);
+                    if (shown == null) return "the display wrote nothing under '" + LABEL + "'";
+                    double expected = probe.getAltitude() + 1;
+                    return Math.abs(Double.parseDouble(shown) - expected) < 0.01 ? "ok " + shown
+                            : "display shows " + shown + ", expected " + expected;
+                }).get(10, TimeUnit.SECONDS);
+                check(verdict.startsWith("ok"), "server after save: " + verdict);
+                step = 7;
+                wait = 10;
+            }
+            case 9 -> {
+                var editor = editor(mc);
+                var display = find(editor.getGraph().graphModel, DisplayNode.class);
+                check(display != null, "the reopened graph has its Display node");
+                if (display != null) {
+                    check(NAME.equals(display.getTitle().getString()), "title after reopening: " + display.getTitle().getString());
+                    check(display.isRenamable(), "the reopened Display is renamable");
+                }
+                long live = editor.getCurrentView().select(".rocketnautics_live_value", UIElement.class).count();
+                check(live >= 3, "live value labels in the reopened editor: " + live);
+                shot(mc, "smoke_3_reopened_live");
+                step = 10;
+                wait = 10;
+            }
+            case 10 -> {
+                mc.setScreen(null);
+                finish(mc);
+            }
+            default -> {
+            }
+        }
+    }
+
+    private static GraphEditorView editor(Minecraft mc) throws ReflectiveOperationException {
+        var field = ProbeEditorScreen.class.getDeclaredField("editor");
+        field.setAccessible(true);
+        return (GraphEditorView) field.get(mc.screen);
+    }
+
+    private static NodeModel addNode(GraphModel model, Class<? extends Node> nodeClass, float x, float y) {
+        var data = new GraphNodeCreationData(model, new Vector2f(x, y), SpawnFlags.DEFAULT, null);
+        return (NodeModel) CustomGraphModelImpl.createNodeFromData(data, nodeClass);
+    }
+
+    private static NodeModel find(GraphModel model, Class<? extends Node> nodeClass) {
+        for (var node : model.getNodeModels()) {
+            if (node instanceof NodeModel nm && node instanceof ICustomNodeModel custom && nodeClass.isInstance(custom.getNode())) {
+                return nm;
+            }
+        }
+        return null;
+    }
+
+    private static void check(boolean ok, String what) {
+        (ok ? notes : failures).add(what);
+        LOG.info("SMOKE {} {}", ok ? "ok  " : "FAIL", what);
+    }
+
+    private static void shot(Minecraft mc, String name) {
+        Screenshot.grab(mc.gameDirectory, name + ".png", mc.getMainRenderTarget(), msg -> LOG.info("SMOKE screenshot {}", name));
+    }
+
+    private static void finish(Minecraft mc) {
+        done = true;
+        String result = (failures.isEmpty() ? "PASS" : "FAIL") + "\n" + String.join("\n", failures)
+                + "\n--\n" + String.join("\n", notes) + "\n";
+        LOG.info("SMOKE RESULT {}", result);
+        try {
+            Files.writeString(mc.gameDirectory.toPath().resolve("smoke-result.txt"), result);
+        } catch (Exception e) {
+            LOG.error("SMOKE could not write its result", e);
+        }
+        mc.stop();
+    }
+}

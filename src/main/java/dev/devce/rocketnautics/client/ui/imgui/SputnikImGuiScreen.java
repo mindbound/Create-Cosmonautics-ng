@@ -1,6 +1,8 @@
 package dev.devce.rocketnautics.client.ui.imgui;
 
 import dev.devce.rocketnautics.content.sputnik.model.SputnikGraph;
+import dev.devce.rocketnautics.content.sputnik.network.SputnikRuntimeRequestPayload;
+import dev.devce.rocketnautics.content.sputnik.network.SputnikRuntimeSnapshot;
 import dev.devce.rocketnautics.content.sputnik.network.SputnikSaveGraphPayload;
 import dev.devce.rocketnautics.content.sputnik.storage.SputnikStorageManager;
 import net.minecraft.client.Minecraft;
@@ -16,6 +18,7 @@ public class SputnikImGuiScreen extends Screen {
     private final BlockPos pos;
     private final int sputnikId;
     private final SputnikGraph graph;
+    private int runtimeRequestTicks = 0;
 
     public SputnikImGuiScreen(BlockPos pos, int sputnikId, SputnikGraph graph) {
         super(Component.literal("Sputnik Flight Computer"));
@@ -61,15 +64,33 @@ public class SputnikImGuiScreen extends Screen {
     }
 
     @Override
-    public void onClose() {
-        if (pos != null && graph != null) {
+    public void tick() {
+        super.tick();
+        // Ask the server for the probe's node outputs, about four times a second: the editor shows those for every
+        // node it can't safely run itself (sensors, actuators, wireless).
+        if (pos != null && ++runtimeRequestTicks >= 5) {
+            runtimeRequestTicks = 0;
+            if (Minecraft.getInstance().getConnection() != null) {
+                PacketDistributor.sendToServer(new SputnikRuntimeRequestPayload(pos, false));
+            }
+        }
+    }
+
+    /**
+     * Saves the graph however the editor closes: Esc, the menu, or another screen taking over (death, a disconnect).
+     * Only Esc used to save, so any other close lost the edits.
+     */
+    @Override
+    public void removed() {
+        if (pos != null && graph != null && Minecraft.getInstance().getConnection() != null) {
             byte[] bytes = SputnikStorageManager.serializeToGzip(graph);
             PacketDistributor.sendToServer(new SputnikSaveGraphPayload(pos, sputnikId, bytes));
         }
         if (SputnikCustomTheme.get().isDirty()) {
             SputnikCustomTheme.get().saveToFile();
         }
-        super.onClose();
+        SputnikRuntimeSnapshot.clearOnClient(pos);
+        super.removed();
     }
 
     @Override
@@ -111,17 +132,16 @@ public class SputnikImGuiScreen extends Screen {
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            // Esc first cancels a rename in progress; only then does it close the editor.
+            if (SputnikNodeGraphPanel.cancelRename()) {
+                return true;
+            }
             this.onClose();
             return true;
         }
 
         boolean shift = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0 || hasShiftDown();
         boolean ctrl = (modifiers & GLFW.GLFW_MOD_CONTROL) != 0 || hasControlDown();
-
-        if (shift && keyCode == GLFW.GLFW_KEY_D) {
-            SputnikNodeGraphPanel.duplicateSelected(graph);
-            return true;
-        }
 
         if (ctrl && keyCode == GLFW.GLFW_KEY_S) {
             SputnikNodeGraphPanel.saveGraphToServer(graph, sputnikId, pos);
@@ -130,6 +150,11 @@ public class SputnikImGuiScreen extends Screen {
 
         boolean wantTextInput = ImGuiManager.getInstance().isActive() && imgui.ImGui.getIO().getWantTextInput();
         if (!wantTextInput) {
+            // Not while typing: a capital D in a name or text field used to duplicate the selected nodes.
+            if (shift && keyCode == GLFW.GLFW_KEY_D) {
+                SputnikNodeGraphPanel.duplicateSelected(graph);
+                return true;
+            }
             if (keyCode == GLFW.GLFW_KEY_X || keyCode == GLFW.GLFW_KEY_DELETE) {
                 SputnikNodeGraphPanel.deleteSelected(graph);
                 return true;

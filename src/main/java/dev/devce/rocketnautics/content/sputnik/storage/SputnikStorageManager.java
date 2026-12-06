@@ -5,6 +5,9 @@ import com.google.gson.GsonBuilder;
 import dev.devce.rocketnautics.content.sputnik.model.SputnikGraph;
 import dev.devce.rocketnautics.content.sputnik.model.SputnikLink;
 import dev.devce.rocketnautics.content.sputnik.model.SputnikNode;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtIo;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.storage.LevelResource;
 import org.slf4j.Logger;
@@ -14,6 +17,7 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.GZIPInputStream;
@@ -107,6 +111,59 @@ public final class SputnikStorageManager {
         }
     }
 
+    /** Largest probe graph a client may send, compressed. */
+    public static final int MAX_PROBE_GRAPH_BYTES = 1 << 20;
+    /** Largest probe graph NBT read back, uncompressed. */
+    private static final long MAX_PROBE_GRAPH_NBT = 16L << 20;
+
+    /**
+     * Saves a probe graph (the LDLib2 editor's graph) as compressed NBT beside the old graph.json.gz, which it
+     * replaces as the graph the probe runs. Written to a temporary file first, so a crash mid-write keeps the
+     * previous graph.
+     */
+    public static void saveProbeGraph(MinecraftServer server, int sputnikId, CompoundTag graph) {
+        synchronized (LOCK) {
+            Path dir = getSatelliteDir(server, sputnikId);
+            Path file = dir.resolve("probe_graph.nbt");
+            Path tmp = dir.resolve("probe_graph.nbt.tmp");
+            try {
+                NbtIo.writeCompressed(graph, tmp);
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException e) {
+                LOGGER.error("Failed to save sputnik probe graph: sp" + sputnikId, e);
+            }
+        }
+    }
+
+    /** The probe graph saved for this probe, or null when it has none (it then runs its old graph). */
+    @org.jetbrains.annotations.Nullable
+    public static CompoundTag loadProbeGraph(MinecraftServer server, int sputnikId) {
+        synchronized (LOCK) {
+            Path file = getSatelliteDir(server, sputnikId).resolve("probe_graph.nbt");
+            if (!Files.exists(file)) return null;
+            try {
+                return NbtIo.readCompressed(file, NbtAccounter.create(MAX_PROBE_GRAPH_NBT));
+            } catch (Exception e) {
+                LOGGER.error("Failed to load sputnik probe graph: sp" + sputnikId, e);
+                return null;
+            }
+        }
+    }
+
+    public static byte[] compressProbeGraph(CompoundTag graph) {
+        var out = new ByteArrayOutputStream();
+        try {
+            NbtIo.writeCompressed(graph, out);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return out.toByteArray();
+    }
+
+    public static CompoundTag decompressProbeGraph(byte[] bytes) throws IOException {
+        return NbtIo.readCompressed(new ByteArrayInputStream(bytes), NbtAccounter.create(MAX_PROBE_GRAPH_NBT));
+    }
+
     public static SputnikGraph loadGraph(MinecraftServer server, int sputnikId) {
         synchronized (LOCK) {
             Path file = getSatelliteDir(server, sputnikId).resolve("graph.json.gz");
@@ -128,7 +185,7 @@ public final class SputnikStorageManager {
 
     public static byte[] serializeToGzip(SputnikGraph graph) {
         GraphDto dto = new GraphDto();
-        dto.nextNodeId = graph.allocateNodeId();
+        dto.nextNodeId = graph.getNextNodeId();
         dto.panX = graph.getPanX();
         dto.panY = graph.getPanY();
         dto.zoom = graph.getZoom();

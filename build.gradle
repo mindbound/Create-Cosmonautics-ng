@@ -62,6 +62,23 @@ repositories {
         }
     }
 
+    // KilaGraph, the Sputnik graphs' runtime. Its own Maven (maven.firstdark.dev) isn't reachable from the cloud
+    // build environment, so the jar comes from Modrinth's CDN, under its upstream coordinates: jar-in-jar then
+    // names it the way Multiblocked2 and Photon2 do, and NeoForge keeps a single copy when they bundle it too.
+    exclusiveContent {
+        forRepository {
+            ivy {
+                name = "KilaGraph on Modrinth"
+                url = "https://cdn.modrinth.com/data/zZO0N3W6/versions/"
+                patternLayout { artifact "${kilagraph_modrinth_file_id}/[artifact]-[revision].[ext]" }
+                metadataSources { artifact() }
+            }
+        }
+        filter {
+            includeGroup "com.lowdragmc.kilagraph"
+        }
+    }
+
     maven {
         url "https://maven.caffeinemc.net/releases"
     }
@@ -98,35 +115,77 @@ base {
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
+// Game tests and their dev-only helper mod: never in the released jar. Run with ./gradlew runGameTestServer.
+sourceSets {
+    gametest {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+configurations {
+    gametestImplementation.extendsFrom implementation
+    gametestCompileOnly.extendsFrom compileOnly
+    gametestRuntimeOnly.extendsFrom runtimeOnly
+}
+
 neoForge {
     version = '21.1.265'
+    addModdingDependenciesTo sourceSets.gametest
+
+    // Declared before runs: each run names the mods it loads.
+    mods {
+        rocketnautics {
+            sourceSet sourceSets.main
+        }
+        rocketnautics_gametest {
+            sourceSet sourceSets.gametest
+        }
+    }
 
     runs {
         client {
             client()
+            loadedMods = [mods.rocketnautics]
             programArguments.addAll '--username', devUsername
             systemProperty 'neoforge.enabledGameTestNamespaces', 'rocketnautics'
             additionalRuntimeClasspathConfiguration.extendsFrom(configurations.shade)
         }
         server {
             server()
+            loadedMods = [mods.rocketnautics]
             programArgument '--nogui'
             systemProperty 'neoforge.enabledGameTestNamespaces', 'rocketnautics'
             additionalRuntimeClasspathConfiguration.extendsFrom(configurations.shade)
         }
 
+        // Dedicated-server game tests (./gradlew runGameTestServer): the server-side half of the mod, such as
+        // the Sputnik probe graph. Exits with the number of failed tests.
+        gameTestServer {
+            type = "gameTestServer"
+            loadedMods = [mods.rocketnautics, mods.rocketnautics_gametest]
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'rocketnautics'
+            additionalRuntimeClasspathConfiguration.extendsFrom(configurations.shade)
+        }
+
+        // Client smoke test of the Sputnik probe editor (./gradlew runClientSmoke): joins the singleplayer world
+        // "smoke" in run-smoke/saves (needs -PnoIris), drives the editor, writes run-smoke/smoke-result.txt and screenshots, and quits.
+        clientSmoke {
+            client()
+            loadedMods = [mods.rocketnautics, mods.rocketnautics_gametest]
+            gameDirectory = project.file('run-smoke')
+            programArguments.addAll '--username', devUsername, '--quickPlaySingleplayer', 'smoke'
+            systemProperty 'rocketnautics.clientSmoke', 'true'
+            additionalRuntimeClasspathConfiguration.extendsFrom(configurations.shade)
+        }
+
         data {
             data()
+            loadedMods = [mods.rocketnautics]
             programArguments.addAll '--mod', project.name, '--all', '--output', file('src/generated/resources/').getAbsolutePath(), '--existing', file('src/main/resources/').getAbsolutePath()
             additionalRuntimeClasspathConfiguration.extendsFrom(configurations.shade)
         }
     }
 
-    mods {
-        rocketnautics {
-            sourceSet sourceSets.main
-        }
-    }
 }
 
 tasks.register('extractInnerJar', Copy) {
@@ -221,6 +280,13 @@ dependencies {
 
     implementation "curse.maven:jade-324717:6738687"
 
+    // LDLib2: the Sputnik editor is built on its Node Graph Toolkit. A required mod, not bundled (LGPL-3.0, and
+    // most packs that want it have it already). The Modrinth file is the "-all" jar, which carries Yoga.
+    implementation("maven.modrinth:ldlib:mc${minecraft_version}-${ldlib2_version}-neoforge")
+    // KilaGraph runs the Sputnik graphs (MIT, bundled). Jar-in-jar declares [version,): NeoForge loads the newest
+    // copy any mod bundles, so a newer KilaGraph from Multiblocked2 or Photon2 would replace this one.
+    jarJar(implementation("com.lowdragmc.kilagraph:kilagraph-neoforge-${minecraft_version}:${kilagraph_version}"))
+
 
     compileOnly("cc.tweaked:cc-tweaked-${minecraft_version}-forge-api:${cc_version}")
     runtimeOnly("cc.tweaked:cc-tweaked-${minecraft_version}-forge:${cc_version}")
@@ -233,7 +299,11 @@ dependencies {
 //    runtimeOnly("net.caffeinemc:sodium-neoforge:${sodium_version}")
 //    runtimeOnly("maven.modrinth:sodium:mc1.21.1-0.8.12-alpha.1-neoforge")
 
-    runtimeOnly("maven.modrinth:iris:${iris_version}")
+    // Iris needs Sodium, which doesn't load in dev runs (above), and then the client crashes at startup.
+    // -PnoIris leaves Iris out of dev runs, so a dev client starts (the client smoke test, runClientSmoke).
+    if (!project.hasProperty('noIris')) {
+        runtimeOnly("maven.modrinth:iris:${iris_version}")
+    }
     compileOnly("maven.modrinth:iris:${iris_version}")
     shade "io.github.spair:imgui-java-binding:1.87.5"
     shade("io.github.spair:imgui-java-lwjgl3:1.87.5") {

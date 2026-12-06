@@ -27,6 +27,11 @@ public class SputnikGraph {
         return nextNodeId++;
     }
 
+    /** The id the next new node will get, without using it up. */
+    public int getNextNodeId() {
+        return nextNodeId;
+    }
+
     public void setNextNodeId(int id) {
         this.nextNodeId = id;
     }
@@ -87,7 +92,25 @@ public class SputnikGraph {
         links.removeIf(l -> l.getFromNodeId() == nodeId && l.getFromPinId().equals(pinId));
     }
 
+    /**
+     * Runs every node, on the server. This is the probe's real run: sensors read the probe, actuators and
+     * wireless nodes act on the world.
+     */
     public void evaluate(SputnikBlockEntity blockEntity) {
+        run(blockEntity, null);
+    }
+
+    /**
+     * Runs the graph for the editor, on the client, without touching the world: nodes that are safe to run
+     * there (constants, math, logic, displays) run on what the editor has, so unsaved edits show at once; every
+     * other node takes the outputs the server last reported for it ({@code serverOutputs}, by node id), or none.
+     */
+    public void evaluatePreview(Map<Integer, Map<String, Object>> serverOutputs) {
+        run(null, serverOutputs == null ? Map.of() : serverOutputs);
+    }
+
+    private void run(SputnikBlockEntity blockEntity, Map<Integer, Map<String, Object>> serverOutputs) {
+        boolean preview = serverOutputs != null;
         Map<String, Object> pinValues = new HashMap<>();
 
         List<SputnikNode> sorted = getTopologicalOrder();
@@ -106,15 +129,23 @@ public class SputnikGraph {
             }
 
             Map<String, Object> nodeOutputs = new HashMap<>();
-            NodeExecutionContext ctx = new NodeExecutionContext(blockEntity, nodeInputs, nodeOutputs);
-            handler.execute(node, ctx);
+            if (!preview || handler.runsInEditor()) {
+                NodeExecutionContext ctx = new NodeExecutionContext(blockEntity, nodeInputs, nodeOutputs);
+                handler.execute(node, ctx);
+            } else {
+                Map<String, Object> reported = serverOutputs.get(node.getId());
+                if (reported != null) {
+                    nodeOutputs.putAll(reported);
+                }
+            }
 
             node.getRuntimeValues().clear();
             node.getRuntimeValues().putAll(nodeInputs);
             node.getRuntimeValues().putAll(nodeOutputs);
+            node.getRuntimeOutputs().clear();
+            node.getRuntimeOutputs().putAll(nodeOutputs);
 
             for (Map.Entry<String, Object> entry : nodeOutputs.entrySet()) {
-                String srcKey = node.getId() + ":" + entry.getKey();
                 for (SputnikLink link : links) {
                     if (link.getFromNodeId() == node.getId() && link.getFromPinId().equals(entry.getKey())) {
                         String dstKey = link.getToNodeId() + ":" + link.getToPinId();

@@ -21,6 +21,8 @@ public class SputnikNode {
     private final List<SputnikPin> inputs = new ArrayList<>();
     private final List<SputnikPin> outputs = new ArrayList<>();
     private final Map<String, Object> runtimeValues = new HashMap<>();
+    /** What the node's handler output on its last run (outputs only, unlike runtimeValues). */
+    private final Map<String, Object> runtimeOutputs = new HashMap<>();
 
     public SputnikNode(int id, String typeId, float x, float y) {
         this.id = id;
@@ -71,6 +73,10 @@ public class SputnikNode {
             float neededWidth = (maxInLen + maxOutLen) * 7.5f + 84.0f;
             this.width = Math.max(190.0f, Math.max(neededWidth, title.length() * 8.5f + 48.0f));
             this.height = Math.max(80.0f, 28.0f + 16.0f + ((maxPins - 1) * 24.0f) + 20.0f);
+        }
+        // Room for a renamed node's title on the fixed-size nodes too.
+        if (title != null) {
+            this.width = Math.max(this.width, title.length() * 8.5f + 48.0f);
         }
     }
 
@@ -148,6 +154,10 @@ public class SputnikNode {
 
     public Map<String, Object> getRuntimeValues() {
         return runtimeValues;
+    }
+
+    public Map<String, Object> getRuntimeOutputs() {
+        return runtimeOutputs;
     }
 
     public SputnikPin findPin(String pinId) {

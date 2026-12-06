@@ -77,6 +77,8 @@ public class DeepSpaceData extends SavedData implements SubLevelObserver {
 
     @SubscribeEvent
     public static void advanceUniverse(ServerTickEvent.Post event) {
+        // No deep space dimension (the game test server creates none): no universe to advance.
+        if (tooSoon(event.getServer())) return;
         getInstance(event.getServer()).tick(event.getServer());
         dev.devce.rocketnautics.server.telemetry.TelemetryServer.INSTANCE.tick(event.getServer());
     }

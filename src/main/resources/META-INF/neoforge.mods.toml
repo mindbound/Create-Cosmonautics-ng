@@ -51,6 +51,23 @@ versionRange="[1.1.0,1.2.0)"
 ordering="NONE"
 side="BOTH"
 
+# Built and tested against LDLib2 2.2.49. Its API still changes between 2.2.x releases: test a newer LDLib2 before
+# relying on it.
+[[dependencies.rocketnautics]]
+modId="ldlib2"
+type="required"
+versionRange="[2.2.49,2.3)"
+ordering="AFTER"
+side="BOTH"
+
+# KilaGraph runs the Sputnik graphs. Bundled (jar-in-jar), so this only matters when another mod bundles an older one.
+[[dependencies.rocketnautics]]
+modId="kilagraph"
+type="required"
+versionRange="[21.1.0.18,)"
+ordering="AFTER"
+side="BOTH"
+
 [mc-publish]
 dependencies=[
   "aeronautics(required){modrinth:create-aeronautics}{curseforge:create-aeronautics}"

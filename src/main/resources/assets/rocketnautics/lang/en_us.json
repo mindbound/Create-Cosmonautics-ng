@@ -328,5 +328,18 @@
   "gui.rocketnautics.goggles.tank_size": "Battery Size",
   "block.rocketnautics.energy_tank": "Energy Tank",
   "block.rocketnautics.energy_tank.funny": "Stores billions of invisible electrons packed tightly in a reinforced shell.",
-  "block.rocketnautics.energy_tank.summary": "A modular multiblock battery (1x1, 2x2, 3x3) to store and discharge large amounts of Forge Energy (FE)."
+  "block.rocketnautics.energy_tank.summary": "A modular multiblock battery (1x1, 2x2, 3x3) to store and discharge large amounts of Forge Energy (FE).",
+  "sputnik_probe": "Probe",
+  "sputnik_sensors": "Sensors",
+  "sputnik_outputs": "Outputs",
+  "sputnik_altitude": "Altitude",
+  "kg.node.sputnik_altitude.tooltip": "The probe's altitude.",
+  "sputnik_velocity": "Velocity",
+  "kg.node.sputnik_velocity.tooltip": "The probe's speed.",
+  "sputnik_mass": "Mass",
+  "kg.node.sputnik_mass.tooltip": "The mass of the ship the probe is on, and whether it is on one.",
+  "sputnik_display": "Display",
+  "kg.node.sputnik_display.tooltip": "Shows a value here and on a Create display link reading the probe, as \"label: value\".",
+  "sputnik_on_tick": "On Tick",
+  "kg.node.sputnik_on_tick.tooltip": "Starts a flow every tick: for Set Variable, Do Once, Gate and other logic with state. Values and displays need none."
 }

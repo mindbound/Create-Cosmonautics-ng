@@ -1,0 +1,20 @@
+# Dev-only helper mod for ./gradlew runGameTestServer: the probe graph game tests, and a fix that lets the
+# dedicated test server start. Never built into the released jar.
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+
+[[mods]]
+modId="rocketnautics_gametest"
+version="0"
+displayName="Cosmonautics game tests"
+
+[[mixins]]
+config="rocketnautics_gametest.mixins.json"
+
+[[dependencies.rocketnautics_gametest]]
+modId="rocketnautics"
+type="required"
+versionRange="*"
+ordering="AFTER"
+side="BOTH"

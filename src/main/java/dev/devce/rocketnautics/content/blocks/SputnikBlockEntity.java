@@ -38,6 +38,9 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
 
     private int sputnikId = 0;
     private SputnikGraph graph;
+    /** The graph from the LDLib2 editor, once one is saved for this probe; it then runs instead of {@link #graph}. */
+    @Nullable private dev.devce.rocketnautics.content.sputnik.graph.ProbeGraphRuntime probeRuntime;
+    private boolean probeGraphLoaded;
     private final Map<String, String> displayBridge = new ConcurrentHashMap<>();
     private final Map<String, Double> lastWirelessRedstone = new ConcurrentHashMap<>();
     private final Map<String, Double> lastRadioPackets = new ConcurrentHashMap<>();
@@ -121,7 +124,7 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
         return energyStorage.getEnergyStored();
     }
 
-    private SubLevel getSubLevel() {
+    public SubLevel getSubLevel() {
         if (level == null) return null;
         Object lvlObj = level;
         if (lvlObj instanceof SubLevel sl) return sl;
@@ -153,7 +156,34 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
     }
 
     private void tickNodes() {
-        getGraph().evaluate(this);
+        var runtime = getProbeRuntime();
+        if (runtime != null) runtime.tick();
+        else getGraph().evaluate(this);
+    }
+
+    /** The running LDLib2-editor graph, loading it on first use; null when this probe has none (server only). */
+    @Nullable
+    public dev.devce.rocketnautics.content.sputnik.graph.ProbeGraphRuntime getProbeRuntime() {
+        if (!probeGraphLoaded && level != null && !level.isClientSide() && level.getServer() != null && sputnikId > 0) {
+            probeGraphLoaded = true;
+            var tag = SputnikStorageManager.loadProbeGraph(level.getServer(), sputnikId);
+            if (tag != null) {
+                try {
+                    var graph = dev.devce.rocketnautics.content.sputnik.graph.ProbeGraph.load(level.registryAccess(), tag);
+                    probeRuntime = new dev.devce.rocketnautics.content.sputnik.graph.ProbeGraphRuntime(this, graph);
+                } catch (RuntimeException e) {
+                    com.mojang.logging.LogUtils.getLogger().error("Sputnik probe sp{}: could not load its probe graph", sputnikId, e);
+                }
+            }
+        }
+        return probeRuntime;
+    }
+
+    /** Runs this graph from now on, in place of the old one. Values shown by the old graph's displays go. */
+    public void setProbeGraph(dev.devce.rocketnautics.content.sputnik.graph.ProbeGraph graph) {
+        probeGraphLoaded = true;
+        probeRuntime = new dev.devce.rocketnautics.content.sputnik.graph.ProbeGraphRuntime(this, graph);
+        displayBridge.clear();
     }
 
     public double getX() { return getGlobalPos().x; }
@@ -665,6 +695,8 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
         if (tag.contains("SputnikId")) {
             this.sputnikId = tag.getInt("SputnikId");
             this.graph = null;
+            this.probeRuntime = null;
+            this.probeGraphLoaded = false;
         }
         if (tag.contains("Energy")) {
             energyStorage.setEnergy(tag.getInt("Energy"));
