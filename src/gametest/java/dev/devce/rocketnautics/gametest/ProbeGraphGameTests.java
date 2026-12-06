@@ -12,7 +12,13 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import dev.devce.rocketnautics.RocketNautics;
 import dev.devce.rocketnautics.content.blocks.SputnikBlockEntity;
 import dev.devce.rocketnautics.content.sputnik.graph.ProbeGraph;
+import dev.devce.rocketnautics.api.peripherals.PeripheralRegistry;
 import dev.devce.rocketnautics.content.sputnik.graph.node.AltitudeNode;
+import dev.devce.rocketnautics.content.sputnik.graph.node.AttitudeNode;
+import dev.devce.rocketnautics.content.sputnik.graph.node.GimbalNode;
+import dev.devce.rocketnautics.content.sputnik.graph.node.GyrodyneNode;
+import dev.devce.rocketnautics.content.sputnik.graph.node.IgnitionNode;
+import dev.devce.rocketnautics.content.sputnik.graph.node.ThrustNode;
 import dev.devce.rocketnautics.content.sputnik.graph.node.DisplayNode;
 import dev.devce.rocketnautics.content.sputnik.graph.node.MassNode;
 import dev.devce.rocketnautics.content.sputnik.storage.SputnikStorageManager;
@@ -117,6 +123,76 @@ public final class ProbeGraphGameTests {
             var values = live.getCompound(mass.getUid().toString());
             helper.assertValueEqual(values.getString("on_ship"), "false", "On ship, for a probe on the ground");
             helper.assertTrue(values.contains("mass"), "live values should include Mass");
+        });
+    }
+
+    /** Thrust, Ignition and Gimbal drive the engine with their ID, clamped; nothing else is touched. */
+    @GameTest(template = "empty")
+    public static void probeDrivesAnEngineById(GameTestHelper helper) {
+        var engine = new FakePeripheral(helper.getLevel(), 4242);
+        engine.answers.put("thrust", 123.0);
+        engine.answers.put("active", 1.0);
+        var bystander = new FakePeripheral(helper.getLevel(), 4243);
+        PeripheralRegistry.register(helper.getLevel(), engine);
+        PeripheralRegistry.register(helper.getLevel(), bystander);
+
+        var graph = new ProbeGraph();
+        var thrust = addNode(graph, ThrustNode.class);
+        var ignition = addNode(graph, IgnitionNode.class);
+        var gimbal = addNode(graph, GimbalNode.class);
+        var display = addNode(graph, DisplayNode.class);
+        for (var node : java.util.List.of(thrust, ignition, gimbal)) node.getInputConstantsById().get("id").setValue(4242);
+        thrust.getInputConstantsById().get("throttle").setValue(1.5);
+        ignition.getInputConstantsById().get("ignite").setValue(true);
+        gimbal.getInputConstantsById().get("pitch").setValue(-0.25);
+        gimbal.getInputConstantsById().get("yaw").setValue(7.0);
+        setOption(display, "label", "thrust");
+        graph.graphModel.createWire(display.getInputsById().get("value"), thrust.getOutputsById().get("thrust"));
+
+        helper.setBlock(PROBE, RocketBlocks.SPUTNIK.get());
+        var probe = (SputnikBlockEntity) helper.getBlockEntity(PROBE);
+        probe.setProbeGraph(graph);
+        helper.succeedWhen(() -> {
+            helper.assertValueEqual(engine.last("throttle"), 1.0, "throttle, clamped to 1");
+            helper.assertValueEqual(engine.last("ignition"), 1.0, "ignition");
+            var aim = engine.written.get("gimbal");
+            helper.assertTrue(aim != null && aim[0] == -0.25 && aim[1] == 1.0, "gimbal (-0.25, 1 clamped), was "
+                    + (aim == null ? "nothing" : java.util.Arrays.toString(aim)));
+            helper.assertTrue(bystander.written.isEmpty(), "another peripheral was written to: " + bystander.written.keySet());
+            helper.assertValueEqual(probe.getDisplayBridge().get("thrust"), "123", "Display wired to Thrust");
+            var live = probe.getProbeRuntime().captureLiveValues().getCompound(ignition.getUid().toString());
+            helper.assertValueEqual(live.getString("running"), "true", "Ignition's live Running");
+            PeripheralRegistry.unregister(helper.getLevel(), engine);
+            PeripheralRegistry.unregister(helper.getLevel(), bystander);
+        });
+    }
+
+    /** An actuator with no ID set does nothing; a Gyrodyne left on mode -1 turns an idle gyrodyne to SAS. */
+    @GameTest(template = "empty")
+    public static void probeActuatorsNeedAnId(GameTestHelper helper) {
+        var gyro = new FakePeripheral(helper.getLevel(), 4244);
+        var engine = new FakePeripheral(helper.getLevel(), -1);
+        PeripheralRegistry.register(helper.getLevel(), gyro);
+        PeripheralRegistry.register(helper.getLevel(), engine);
+
+        var graph = new ProbeGraph();
+        addNode(graph, ThrustNode.class);
+        var gyrodyne = addNode(graph, GyrodyneNode.class);
+        gyrodyne.getInputConstantsById().get("id").setValue(4244);
+        var attitude = addNode(graph, AttitudeNode.class);
+
+        helper.setBlock(PROBE, RocketBlocks.SPUTNIK.get());
+        var probe = (SputnikBlockEntity) helper.getBlockEntity(PROBE);
+        probe.setProbeGraph(graph);
+        helper.succeedWhen(() -> {
+            helper.assertValueEqual(gyro.last("sas"), 1.0, "an idle gyrodyne turned to SAS");
+            helper.assertFalse(gyro.written.containsKey("off"), "Enabled defaults to on");
+            helper.assertTrue(engine.written.isEmpty(), "a Thrust with ID -1 wrote " + engine.written.keySet());
+            var live = probe.getProbeRuntime().captureLiveValues().getCompound(attitude.getUid().toString());
+            helper.assertValueEqual(live.getString("pitch"), "0", "a probe on the ground is level");
+            helper.assertValueEqual(live.getString("forward"), "(0, 0, 1)", "and faces +Z");
+            PeripheralRegistry.unregister(helper.getLevel(), gyro);
+            PeripheralRegistry.unregister(helper.getLevel(), engine);
         });
     }
 

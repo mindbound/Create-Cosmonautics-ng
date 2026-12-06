@@ -341,5 +341,16 @@
   "sputnik_display": "Display",
   "kg.node.sputnik_display.tooltip": "Shows a value here and on a Create display link reading the probe, as \"label: value\".",
   "sputnik_on_tick": "On Tick",
-  "kg.node.sputnik_on_tick.tooltip": "Starts a flow every tick: for Set Variable, Do Once, Gate and other logic with state. Values and displays need none."
+  "kg.node.sputnik_on_tick.tooltip": "Starts a flow every tick: for Set Variable, Do Once, Gate and other logic with state. Values and displays need none.",
+  "sputnik_actuators": "Actuators",
+  "sputnik_attitude": "Attitude",
+  "kg.node.sputnik_attitude.tooltip": "Which way the probe points: pitch, yaw (0-360) and roll in degrees, and the direction it faces.",
+  "sputnik_ignition": "Ignition",
+  "kg.node.sputnik_ignition.tooltip": "Lights or shuts down the engine with this ID, every tick. An ID below 0 does nothing.",
+  "sputnik_thrust": "Thrust",
+  "kg.node.sputnik_thrust.tooltip": "Sets the throttle (0 to 1) of the engine with this ID, every tick. An ID below 0 does nothing.",
+  "sputnik_gimbal": "Gimbal",
+  "kg.node.sputnik_gimbal.tooltip": "Points the nozzle of the engine with this ID: pitch and yaw, -1 to 1 each. An ID below 0 does nothing.",
+  "sputnik_gyrodyne": "Gyrodyne",
+  "kg.node.sputnik_gyrodyne.tooltip": "Runs the gyrodyne with this ID. Mode: 0 Off, 1 SAS, 2 Hold, 3 Prograde, 4 Retrograde, 5 Normal, 6 Antinormal, 7 Radial in, 8 Radial out, 9 Horizon, 10 Sun; -1 leaves it. Enabled off switches it off."
 }

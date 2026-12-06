@@ -15,6 +15,8 @@ import com.mojang.logging.LogUtils;
 import dev.devce.rocketnautics.client.ui.probe.ProbeEditorScreen;
 import dev.devce.rocketnautics.content.blocks.SputnikBlockEntity;
 import dev.devce.rocketnautics.content.sputnik.graph.node.AltitudeNode;
+import dev.devce.rocketnautics.content.sputnik.graph.node.AttitudeNode;
+import dev.devce.rocketnautics.content.sputnik.graph.node.GyrodyneNode;
 import dev.devce.rocketnautics.content.sputnik.graph.node.DisplayNode;
 import dev.devce.rocketnautics.content.sputnik.network.SputnikOpenRequestPayload;
 import dev.devce.rocketnautics.content.sputnik.storage.SputnikStorageManager;
@@ -46,7 +48,7 @@ import java.util.concurrent.TimeUnit;
  * Screenshots go to the run's screenshots folder, the verdict to smoke-result.txt. Runs only with
  * {@code -Drocketnautics.clientSmoke=true}, in a singleplayer world ({@code ./gradlew runClientSmoke}).
  */
-@EventBusSubscriber(modid = "rocketnautics_gametest", value = Dist.CLIENT, bus = EventBusSubscriber.Bus.GAME)
+@EventBusSubscriber(modid = "rocketnautics_gametest", value = Dist.CLIENT)
 public final class ClientSmoke {
 
     private static final boolean ENABLED = Boolean.getBoolean("rocketnautics.clientSmoke");
@@ -130,6 +132,9 @@ public final class ClientSmoke {
                 var altitude = addNode(model, AltitudeNode.class, 0, 0);
                 var add = addNode(model, AddNode.class, 220, 0);
                 var display = addNode(model, DisplayNode.class, 440, 0);
+                // The sensors and actuators render too. A gyrodyne with ID -1 does nothing and shows no values.
+                addNode(model, AttitudeNode.class, 0, 140);
+                addNode(model, GyrodyneNode.class, 220, 140);
                 add.getInputConstantsById().get("in2").setValue(1f);
                 for (var option : display.getNodeOptions()) {
                     if (option.id.equals("label")) display.getInputConstantsById().get(option.portModel.getUniqueName()).setValue(LABEL);
@@ -178,7 +183,7 @@ public final class ClientSmoke {
                     check(display.isRenamable(), "the reopened Display is renamable");
                 }
                 long live = editor.getCurrentView().select(".rocketnautics_live_value", UIElement.class).count();
-                check(live >= 3, "live value labels in the reopened editor: " + live);
+                check(live >= 3 + 4, "live value labels in the reopened editor: " + live);
                 shot(mc, "smoke_3_reopened_live");
                 step = 10;
                 wait = 10;

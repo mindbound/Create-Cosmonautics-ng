@@ -10,11 +10,13 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.mojang.logging.LogUtils;
 import dev.devce.rocketnautics.content.blocks.SputnikBlockEntity;
 import dev.devce.rocketnautics.content.sputnik.graph.node.OnTickNode;
+import dev.devce.rocketnautics.content.sputnik.graph.node.ProbeActuatorNode;
 import dev.devce.rocketnautics.content.sputnik.graph.node.ProbeOutputNode;
 import net.minecraft.nbt.CompoundTag;
 import org.slf4j.Logger;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -72,6 +74,8 @@ public final class ProbeGraphRuntime {
                 outputs.add(node);
             }
         }
+        // Engines and gyrodynes first, so a Display wired to what they report shows this tick's values.
+        outputs.sort(Comparator.comparingInt(node -> ((ICustomNodeModel) node).getNode() instanceof ProbeActuatorNode ? 0 : 1));
 
         for (var node : outputs) {
             var output = (ProbeOutputNode) ((ICustomNodeModel) node).getNode();
