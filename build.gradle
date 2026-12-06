@@ -10,6 +10,9 @@ configurations {
 }
 
 repositories {
+    // CurseMaven and Modrinth's Maven are exclusiveContent: their groups are looked up there only, and nothing else
+    // is. With a plain content filter Gradle asked every repository listed before them for each Modrinth or Curse
+    // artifact first, so a 429 from Maven Central or any other repository's outage could fail those downloads too.
     mavenCentral()
     maven {
         url 'https://maven.neoforged.net/releases'
@@ -41,16 +44,20 @@ repositories {
         url = "https://maven.ryanhcode.dev/releases"
     }
 
-    maven {
-        url "https://www.cursemaven.com"
-        content {
+    exclusiveContent {
+        forRepository {
+            maven { url "https://www.cursemaven.com" }
+        }
+        filter {
             includeGroup "curse.maven"
         }
     }
 
-    maven {
-        url "https://api.modrinth.com/maven"
-        content {
+    exclusiveContent {
+        forRepository {
+            maven { url "https://api.modrinth.com/maven" }
+        }
+        filter {
             includeGroup "maven.modrinth"
         }
     }

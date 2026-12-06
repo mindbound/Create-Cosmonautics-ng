@@ -160,6 +160,11 @@ public class HoseAnchorBlockEntity extends SmartBlockEntity implements RopeStran
     /**
      * Moves fluid from the fuller anchor towards the emptier one: half the difference, at most {@link #TRANSFER_RATE}.
      * Moving a flat amount would overshoot small differences, so the anchors would swap Input/Output roles every tick.
+     *
+     * Half of a difference of 1 rounds down to nothing, so the last millibucket used to stay in the sending anchor
+     * once the other end had emptied. It moves now, but only into an empty anchor that was the Output: that one
+     * passes it on, and if it can't, it keeps it, because the move never runs back towards an anchor that wasn't the
+     * Output. Moving it towards any empty anchor would bounce it between two stalled anchors every tick.
      */
     private static void equalizeFluid(HoseAnchorBlockEntity a, HoseAnchorBlockEntity b) {
         int difference = a.fuelTank.getFluidAmount() - b.fuelTank.getFluidAmount();
@@ -167,6 +172,10 @@ public class HoseAnchorBlockEntity extends SmartBlockEntity implements RopeStran
             transferFluid(a, b, Math.min(TRANSFER_RATE, difference / 2));
         } else if (difference < -1) {
             transferFluid(b, a, Math.min(TRANSFER_RATE, -difference / 2));
+        } else if (difference == 1 && b.fuelTank.isEmpty() && b.wasOutputting) {
+            transferFluid(a, b, 1);
+        } else if (difference == -1 && a.fuelTank.isEmpty() && a.wasOutputting) {
+            transferFluid(b, a, 1);
         }
     }
 
