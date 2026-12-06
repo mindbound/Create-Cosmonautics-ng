@@ -41,6 +41,8 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
     /** The graph from the LDLib2 editor, once one is saved for this probe; it then runs instead of {@link #graph}. */
     @Nullable private dev.devce.rocketnautics.content.sputnik.graph.ProbeGraphRuntime probeRuntime;
     private boolean probeGraphLoaded;
+    /** Whether this probe has checked its ID against the other loaded probes since it got it (see LoadedProbes). */
+    private boolean idClaimed;
     private final Map<String, String> displayBridge = new ConcurrentHashMap<>();
     private final Map<String, Double> lastWirelessRedstone = new ConcurrentHashMap<>();
     private final Map<String, Double> lastRadioPackets = new ConcurrentHashMap<>();
@@ -57,7 +59,13 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
     }
 
     public void setSputnikId(int sputnikId) {
+        if (sputnikId == this.sputnikId) return;
+        dev.devce.rocketnautics.content.sputnik.storage.LoadedProbes.release(this, this.sputnikId);
         this.sputnikId = sputnikId;
+        this.idClaimed = false;
+        this.graph = null;
+        this.probeRuntime = null;
+        this.probeGraphLoaded = false;
     }
 
     public SputnikGraph getGraph() {
@@ -139,9 +147,8 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
 
     public static void tick(Level level, BlockPos pos, BlockState state, SputnikBlockEntity blockEntity) {
         if (!level.isClientSide) {
-            if (blockEntity.sputnikId <= 0 && level.getServer() != null) {
-                blockEntity.sputnikId = SputnikStorageManager.allocateId(level.getServer());
-                blockEntity.setChanged();
+            if (!blockEntity.idClaimed && level.getServer() != null) {
+                blockEntity.claimId(level.getServer());
             }
 
             blockEntity.tickNodes();
@@ -153,6 +160,30 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
                 level.sendBlockUpdated(pos, state, state, 2);
             }
         }
+    }
+
+    /**
+     * Gives a new probe an ID, and keeps the ID a probe brought with it (from its item, or its saved data) unless
+     * another loaded probe has it: then this probe is a copy, and gets a new ID with a copy of that probe's program.
+     */
+    private void claimId(net.minecraft.server.MinecraftServer server) {
+        idClaimed = true;
+        if (sputnikId <= 0) {
+            sputnikId = SputnikStorageManager.allocateId(server);
+            setChanged();
+        } else if (dev.devce.rocketnautics.content.sputnik.storage.LoadedProbes.takenByAnother(this, sputnikId)) {
+            int original = sputnikId;
+            sputnikId = SputnikStorageManager.allocateId(server);
+            SputnikStorageManager.copyProbe(server, original, sputnikId);
+            graph = null;
+            probeRuntime = null;
+            probeGraphLoaded = false;
+            displayBridge.clear();
+            setChanged();
+            com.mojang.logging.LogUtils.getLogger().info("Sputnik probe at {} is a copy of sp{}: it is sp{} now, with a copy of the program",
+                    worldPosition, original, sputnikId);
+        }
+        dev.devce.rocketnautics.content.sputnik.storage.LoadedProbes.claim(this, sputnikId);
     }
 
     private void tickNodes() {
@@ -693,7 +724,7 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         if (tag.contains("SputnikId")) {
-            this.sputnikId = tag.getInt("SputnikId");
+            setSputnikId(tag.getInt("SputnikId"));
             this.graph = null;
             this.probeRuntime = null;
             this.probeGraphLoaded = false;
@@ -719,9 +750,37 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
         }
     }
 
+    /** A probe item brought from a broken probe: this probe takes that probe's ID, and with it the program. */
+    @Override
+    protected void applyImplicitComponents(DataComponentInput input) {
+        super.applyImplicitComponents(input);
+        Integer id = input.get(dev.devce.rocketnautics.registry.RocketDataComponents.SPUTNIK_ID);
+        if (id != null && id > 0) setSputnikId(id);
+    }
+
+    /** What a probe item picked from this probe carries (creative Ctrl+pick-block): placing it makes a copy. */
+    @Override
+    protected void collectImplicitComponents(net.minecraft.core.component.DataComponentMap.Builder components) {
+        super.collectImplicitComponents(components);
+        if (sputnikId > 0) components.set(dev.devce.rocketnautics.registry.RocketDataComponents.SPUTNIK_ID, sputnikId);
+    }
+
+    @Override
+    public void removeComponentsFromTag(CompoundTag tag) {
+        super.removeComponentsFromTag(tag);
+        tag.remove("SputnikId");
+    }
+
+    @Override
+    public void clearRemoved() {
+        super.clearRemoved();
+        idClaimed = false;
+    }
+
     @Override
     public void setRemoved() {
         super.setRemoved();
+        dev.devce.rocketnautics.content.sputnik.storage.LoadedProbes.release(this, this.sputnikId);
         if (level != null && !level.isClientSide()) {
             dev.devce.rocketnautics.content.blocks.sputnik_link.SputnikLinkManager.onSputnikRemoved(this.sputnikId);
             dev.devce.rocketnautics.content.sputnik.comms.SputnikCommsManager.onSputnikRemoved(this.sputnikId);

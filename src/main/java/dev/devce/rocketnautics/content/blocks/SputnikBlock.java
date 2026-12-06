@@ -64,6 +64,23 @@ public class SputnikBlock extends BaseEntityBlock implements IBE<SputnikBlockEnt
         tooltip.add(Component.literal("Runs a node graph every tick — read sensors,").withStyle(ChatFormatting.DARK_GRAY));
         tooltip.add(Component.literal("control thrusters, send radio packets and more.").withStyle(ChatFormatting.DARK_GRAY));
         tooltip.add(Component.literal("Right-click to open the node editor.").withStyle(ChatFormatting.AQUA));
+        Integer id = stack.get(dev.devce.rocketnautics.registry.RocketDataComponents.SPUTNIK_ID);
+        if (id != null) {
+            tooltip.add(Component.translatable("block.rocketnautics.sputnik.keeps_program", id).withStyle(ChatFormatting.GOLD));
+        }
+    }
+
+    /** A broken probe's item keeps the probe's ID, so placing it again brings the program back. */
+    @Override
+    protected List<ItemStack> getDrops(BlockState state, net.minecraft.world.level.storage.loot.LootParams.Builder params) {
+        List<ItemStack> drops = super.getDrops(state, params);
+        if (params.getOptionalParameter(net.minecraft.world.level.storage.loot.parameters.LootContextParams.BLOCK_ENTITY)
+                instanceof SputnikBlockEntity probe && probe.getSputnikId() > 0) {
+            for (ItemStack drop : drops) {
+                if (drop.is(asItem())) drop.set(dev.devce.rocketnautics.registry.RocketDataComponents.SPUTNIK_ID, probe.getSputnikId());
+            }
+        }
+        return drops;
     }
 
     @Override

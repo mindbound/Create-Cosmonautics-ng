@@ -196,7 +196,7 @@ public final class ProbeGraphGameTests {
         });
     }
 
-    private static ProbeGraph altitudePlusOne(String label) {
+    static ProbeGraph altitudePlusOne(String label) {
         var graph = new ProbeGraph();
         var altitude = addNode(graph, AltitudeNode.class);
         var add = addNode(graph, AddNode.class);
@@ -209,7 +209,7 @@ public final class ProbeGraphGameTests {
         return graph;
     }
 
-    private static void assertShowsAltitudePlusOne(GameTestHelper helper, SputnikBlockEntity probe, String label) {
+    static void assertShowsAltitudePlusOne(GameTestHelper helper, SputnikBlockEntity probe, String label) {
         String shown = probe.getDisplayBridge().get(label);
         helper.assertTrue(shown != null, "the display should write under its label '" + label + "'");
         double expected = probe.getAltitude() + 1;

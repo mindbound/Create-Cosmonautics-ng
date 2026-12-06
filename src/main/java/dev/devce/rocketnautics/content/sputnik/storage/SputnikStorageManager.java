@@ -99,6 +99,23 @@ public final class SputnikStorageManager {
         }
     }
 
+    /** Copies everything saved for one probe (its programs from both editors) to another probe ID. */
+    public static void copyProbe(MinecraftServer server, int fromId, int toId) {
+        synchronized (LOCK) {
+            Path from = getSatelliteDir(server, fromId);
+            Path to = getSatelliteDir(server, toId);
+            try (var files = Files.list(from)) {
+                for (Path file : (Iterable<Path>) files::iterator) {
+                    if (Files.isRegularFile(file) && !file.getFileName().toString().endsWith(".tmp")) {
+                        Files.copy(file, to.resolve(file.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+                    }
+                }
+            } catch (IOException e) {
+                LOGGER.error("Failed to copy sputnik sp" + fromId + " to sp" + toId, e);
+            }
+        }
+    }
+
     public static void saveGraph(MinecraftServer server, int sputnikId, SputnikGraph graph) {
         synchronized (LOCK) {
             Path file = getSatelliteDir(server, sputnikId).resolve("graph.json.gz");

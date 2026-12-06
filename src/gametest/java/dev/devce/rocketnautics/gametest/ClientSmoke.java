@@ -17,6 +17,8 @@ import dev.devce.rocketnautics.content.blocks.SputnikBlockEntity;
 import dev.devce.rocketnautics.content.sputnik.graph.node.AltitudeNode;
 import dev.devce.rocketnautics.content.sputnik.graph.node.AttitudeNode;
 import dev.devce.rocketnautics.content.sputnik.graph.node.GyrodyneNode;
+import dev.devce.rocketnautics.client.ui.probe.ProbeGraphView;
+import dev.devce.rocketnautics.client.ui.probe.ProbePins;
 import dev.devce.rocketnautics.content.sputnik.graph.node.CommsReceiveNode;
 import dev.devce.rocketnautics.content.sputnik.graph.node.RedstoneLinkReceiveNode;
 import dev.devce.rocketnautics.content.sputnik.graph.node.RedstoneLinkSendNode;
@@ -205,12 +207,54 @@ public final class ClientSmoke {
                 wait = 10;
             }
             case 10 -> {
+                // Pinned nodes: right-click menu on a selected Display pins its type; Add Node then lists it first.
+                var view = (ProbeGraphView) editor(mc).getCurrentView();
+                if (ProbePins.isPinned("sputnik_display")) ProbePins.toggle("sputnik_display");
+                view.clearAllSelected();
+                view.addSelected(find(editor(mc).getGraph().graphModel, DisplayNode.class));
+                var pin = menuLeaf(view, "Pin Display");
+                check(pin != null, "the menu on a selected Display offers to pin it");
+                if (pin != null) pin.getContent().run();
+                check(ProbePins.isPinned("sputnik_display"), "Display is pinned after the menu entry");
+                view.clearAllSelected();
+                view.menuAt(300, 200);
+                view.itemLibrary.show(300, 120, item -> {});
+                step = 11;
+                wait = 20;
+            }
+            case 11 -> {
+                var view = (ProbeGraphView) editor(mc).getCurrentView();
+                shot(mc, "smoke_4_pinned");
+                var root = view.itemLibrary.recommendationTree.getRoot();
+                var pinned = root == null ? java.util.List.<String>of() : root.getChildren().stream()
+                        .map(node -> node.getKey().getDisplayName().getString()).toList();
+                check(pinned.equals(java.util.List.of("Display")), "Add Node's pinned section: " + pinned);
+                view.itemLibrary.hide();
+                view.addSelected(find(editor(mc).getGraph().graphModel, DisplayNode.class));
+                var unpin = menuLeaf(view, "Unpin Display");
+                check(unpin != null, "the menu on a pinned Display offers to unpin it");
+                if (unpin != null) unpin.getContent().run();
+                check(!ProbePins.isPinned("sputnik_display"), "Display is unpinned after the menu entry");
+                step = 12;
+                wait = 5;
+            }
+            case 12 -> {
                 mc.setScreen(null);
                 finish(mc);
             }
             default -> {
             }
         }
+    }
+
+    /** The canvas menu's entry whose text starts with prefix, as a right-click opens it. */
+    private static com.lowdragmc.lowdraglib2.gui.util.TreeNode<net.minecraft.util.Tuple<com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture,
+            net.minecraft.network.chat.Component>, Runnable> menuLeaf(ProbeGraphView view, String prefix) {
+        for (var node : view.menuAt(300, 200).build().getChildren()) {
+            var name = com.lowdragmc.lowdraglib2.gui.util.TreeBuilder.Menu.getName(node.getKey());
+            if (name != null && name.getString().startsWith(prefix) && node.getContent() != null) return node;
+        }
+        return null;
     }
 
     private static GraphEditorView editor(Minecraft mc) throws ReflectiveOperationException {

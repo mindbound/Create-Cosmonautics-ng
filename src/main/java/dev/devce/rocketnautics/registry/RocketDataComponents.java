@@ -33,6 +33,12 @@ public class RocketDataComponents {
             builder -> builder.persistent(UUIDUtil.CODEC).networkSynchronized(UUIDUtil.STREAM_CODEC)
     );
 
+    /** On a Sputnik probe item: the ID of the probe it was broken from, whose program it brings back when placed. */
+    public static final DataComponentType<Integer> SPUTNIK_ID = register(
+            "sputnik_id",
+            builder -> builder.persistent(Codec.INT).networkSynchronized(ByteBufCodecs.VAR_INT)
+    );
+
     private static <T> DataComponentType<T> register(String name, UnaryOperator<DataComponentType.Builder<T>> builder) {
         DataComponentType<T> type = builder.apply(DataComponentType.builder()).build();
         COMPONENTS.register(name, () -> type);
