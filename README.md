@@ -56,5 +56,8 @@ Fulfill your childhood dream of becoming an astronaut. Build your own rocket and
 
 ---
 
+## Credits
+The people who made the original mod are listed in [CREDITS.md](CREDITS.md).
+
 ## License
 This project is licensed under the **GNU General Public License v3**. Detailed terms can be found in the [LICENSE](LICENSE) file.

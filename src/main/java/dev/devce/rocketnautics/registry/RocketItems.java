@@ -31,11 +31,6 @@ public class RocketItems {
             .tag(Tags.Items.MUSIC_DISCS)
             .register();
 
-    public static final ItemEntry<CreditsBookItem> CREDITS_BOOK = REGISTRATE.item("credits_book", CreditsBookItem::new)
-            .properties(p -> p.stacksTo(1))
-            .model((ctx, prov) -> {})
-            .register();
-
     public static final ItemEntry<JetpackItem> JETPACK = REGISTRATE.item("jetpack", p -> new JetpackItem(p, RocketNautics.path("copper_diving")))
             .properties(p -> p.stacksTo(1).fireResistant())
             .tag(ItemTags.CHEST_ARMOR)

@@ -188,6 +188,11 @@ public class RocketConfig {
         HIGH
     }
 
+    public enum ModernPlanetTextures {
+        WORLD,
+        BAKED
+    }
+
     /**
      * Client-side configuration settings.
      * These settings are local to each player's client.
@@ -206,6 +211,7 @@ public class RocketConfig {
         public final ModConfigSpec.DoubleValue plumeMergeRadius;
         public final ModConfigSpec.EnumValue<SkyRenderingSystem> skyRenderingSystem;
         public final ModConfigSpec.EnumValue<SkyboxExposure> skyboxExposure;
+        public final ModConfigSpec.EnumValue<ModernPlanetTextures> modernPlanetTextures;
         public final ModConfigSpec.BooleanValue enableSpaceLighting;
         public final ModConfigSpec.BooleanValue enableSpaceShadowMaps;
 
@@ -251,13 +257,20 @@ public class RocketConfig {
             skyRenderingSystem = builder
                     .comment("Sky Rendering System:")
                     .comment(" - LEGACY: The legacy rendering system is provided as is, and will not receive future support.")
-                    .comment(" - MODERN: In the modern rendering system we work only with deep space.")
+                    .comment(" - MODERN: Deep space, and the sky of airless worlds such as the moon.")
                     .defineEnum("skyRenderingSystem", SkyRenderingSystem.MODERN);
             skyboxExposure = builder
                     .comment("Deep Space skybox exposure level:")
                     .comment(" - LOW: Atmospheric dark space background (Default).")
                     .comment(" - HIGH: Brighter, vivid space nebula.")
                     .defineEnum("skyboxExposure", SkyboxExposure.LOW);
+            modernPlanetTextures = builder
+                    .comment("Planet surfaces in the Modern sky:")
+                    .comment(" - WORLD: each planet's own planet_texture from the universe data, so the overworld and the moon show")
+                    .comment("   your world's biomes and custom planets their own image; planets with the mod's stock textures keep")
+                    .comment("   the built-in baked sets (with normal maps). Default.")
+                    .comment(" - BAKED: the built-in baked sets for every planet, picked by name (earth, moon, mars, mercury, venus).")
+                    .defineEnum("modernPlanetTextures", ModernPlanetTextures.WORLD);
             enableSpaceLighting = builder
                     .comment("Enable realistic space directional lighting and PBR shading for ships and structures in Deep Space.")
                     .define("enableSpaceLighting", true);

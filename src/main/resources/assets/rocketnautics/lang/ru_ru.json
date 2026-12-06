@@ -78,7 +78,6 @@
   "gui.rocketnautics.min_thrust": "Мин. тяга (0 Сигнал)",
   "gui.rocketnautics.max_thrust": "Макс. тяга (15 Сигнал)",
   "gui.rocketnautics.thrust_power": "Мощность тяги",
-  "item.rocketnautics.credits_book": "Титры",
   "rocketnautics.goggles.status": "Статус",
   "rocketnautics.goggles.active": "Активен",
   "rocketnautics.goggles.inactive": "Неактивен",

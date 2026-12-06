@@ -32,7 +32,8 @@ vec2 pixelateUV(vec2 uv) {
 }
 
 vec3 brightPass(vec2 uv) {
-    vec3 color = texture(sDiffuse, uv).rgb;
+    // The sky is HDR since 379 (sky_hdr); capped at 1 the flare responds as it did to the 8-bit target.
+    vec3 color = min(texture(sDiffuse, uv).rgb, vec3(1.0));
 
     float lum = dot(color.rgb, vec3(0.2126, 0.7152, 0.0722));
     float mask = smoothstep(uThreshold, uThreshold + 0.5, lum);

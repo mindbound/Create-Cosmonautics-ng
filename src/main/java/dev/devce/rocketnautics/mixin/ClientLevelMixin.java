@@ -61,10 +61,20 @@ public abstract class ClientLevelMixin extends Level {
         }
     }
 
+    /**
+     * The client follows the universe's clock in a dimension whose day time the universe controls (the server already
+     * does): with the custom sky switch, and wherever the Modern sky draws the sun from the surface (the moon), so the
+     * sun it draws and the daylight agree. Otherwise the client keeps the raw clock the server sends.
+     */
+    private boolean rocketnautics$followsUniverseClock() {
+        return RocketConfig.CLIENT.enableCustomSky.get()
+                || dev.devce.rocketnautics.client.render.spaceRenderer.SpaceRenderer.drawsSurfaceSky(this);
+    }
+
     // prevent flickering behavior due to server -> client sync packets
     @Inject(method = "setDayTime", at = @At("HEAD"), cancellable = true)
     private void cancelSetDayTime(long p_104747_, CallbackInfo ci) {
-        if (!RocketConfig.CLIENT.enableCustomSky.get()) return;
+        if (!rocketnautics$followsUniverseClock()) return;
         if (ClientUniverse.getUniverse() == null) return;
         if (DeepSpaceHelper.shouldOverrideLevelTime(this)) {
             ci.cancel();
@@ -73,7 +83,7 @@ public abstract class ClientLevelMixin extends Level {
 
     @Inject(method = "tickTime", at = @At("RETURN"))
     private void controlDayTime(CallbackInfo ci) {
-        if (!RocketConfig.CLIENT.enableCustomSky.get()) return;
+        if (!rocketnautics$followsUniverseClock()) return;
         if (ClientUniverse.getUniverse() == null) return;
         AbsoluteDate predictedDate = ClientUniverse.getPredictedUniverseDate(0);
         if (predictedDate == null) return;

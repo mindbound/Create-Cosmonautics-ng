@@ -7,9 +7,15 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
 
 public class SkyboxRenderer {
     public static void render(PoseStack ps, Camera camera, float visibility, float celestialAngle) {
+        render(ps, camera, visibility, com.mojang.math.Axis.XP.rotationDegrees(celestialAngle * 360.0f));
+    }
+
+    /** Draws the star cubemap turned by {@code rotation} (the time of day in deep space, the planet's spin on a surface). */
+    public static void render(PoseStack ps, Camera camera, float visibility, Quaternionf rotation) {
         boolean highExposure = dev.devce.rocketnautics.RocketConfig.CLIENT.skyboxExposure.get() == dev.devce.rocketnautics.RocketConfig.SkyboxExposure.HIGH;
         ResourceLocation textureId = highExposure ? SKYBOX_HIGH_TEXTURE_ID : SKYBOX_TEXTURE_ID;
 
@@ -25,7 +31,7 @@ public class SkyboxRenderer {
         RenderSystem.setShaderTexture(0, textureId);
 
         ps.pushPose();
-        ps.mulPose(com.mojang.math.Axis.XP.rotationDegrees(celestialAngle * 360.0f));
+        ps.mulPose(rotation);
 
         Matrix4f matrix = ps.last().pose();
         Tesselator tesselator = Tesselator.getInstance();

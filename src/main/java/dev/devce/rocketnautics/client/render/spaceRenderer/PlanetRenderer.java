@@ -7,9 +7,11 @@ import com.mojang.blaze3d.platform.TextureUtil;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexBuffer;
+import dev.devce.rocketnautics.RocketConfig;
 import dev.devce.rocketnautics.RocketNautics;
 import dev.devce.rocketnautics.api.orbit.DeepSpaceHelper;
 import dev.devce.rocketnautics.client.ClientUniverse;
+import dev.devce.rocketnautics.client.DeepSpaceHandler;
 import dev.devce.rocketnautics.client.PreparedTexture;
 import dev.devce.rocketnautics.client.SkyHandler;
 import dev.devce.rocketnautics.content.orbit.universe.CubePlanet;
@@ -24,6 +26,7 @@ import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceLocation;
 import org.hipparchus.geometry.euclidean.threed.Vector3D;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -38,41 +41,27 @@ import java.util.Map;
 import static dev.devce.rocketnautics.client.render.spaceRenderer.UniverseRenderData.*;
 
 public class PlanetRenderer {
-    public static void render(CubePlanet planet, PoseStack ps, Camera camera, Vector3D pos, AbsoluteDate date, Frame frame, float celestialAngle, float pTick) {
+    /**
+     * Draws one body into the sky target.
+     *
+     * @param pos         our position relative to the body, in the universe frame (the body is drawn at -pos)
+     * @param skyRotation turns the universe frame into world axes: identity in deep space, the surface's own
+     *                    orientation when looking up from a planet
+     */
+    public static void render(CubePlanet planet, PoseStack ps, Camera camera, Vector3D pos, AbsoluteDate date, Frame frame,
+                              float pTick, SkyTarget sky, Quaternionf skyRotation) {
         assert ClientUniverse.getUniverse() != null;
-
-        // containsKey, not get: a planet whose textures failed to load keeps a null entry instead of retrying (and
-        // registering new textures) every frame.
-        if (!planetTextures.containsKey(planet.id())) {
-            ResourceLocation bakedTex = loadBakedPlanetTexture(planet.frame().getName(), planet.id());
-            ResourceLocation bakedNormalTex = loadBakedPlanetNormalTexture(planet.frame().getName(), planet.id());
-
-            PreparedTexture texture = null;
-            if (bakedTex == null || bakedNormalTex == null) {
-                if (bakedTex != null) Minecraft.getInstance().getTextureManager().release(bakedTex);
-                if (bakedNormalTex != null) Minecraft.getInstance().getTextureManager().release(bakedNormalTex);
-            } else {
-                texture = new PreparedTexture() {
-                    @Override public ResourceLocation getId() { return bakedTex; }
-                    @Override public ResourceLocation getNormalId() { return bakedNormalTex; }
-
-                    @Override
-                    public void retire() {
-                        Minecraft.getInstance().getTextureManager().release(bakedTex);
-                        Minecraft.getInstance().getTextureManager().release(bakedNormalTex);
-                    }
-                };
-            }
-
-            planetTextures.put(planet.id(), texture);
-        }
 
         float parallaxFactor = (float) (SkyHandler.SKYBOX_DISTANCE / Math.max(1, pos.getNorm()));
         float size = (float) (planet.radius() * parallaxFactor);
 
-        ps.translate(-pos.getX() * parallaxFactor, -pos.getY() * parallaxFactor, -pos.getZ() * parallaxFactor);
+        // Where the body is, seen from us, in world axes, and how it is turned.
+        Vector3f toBody = skyRotation.transform(new Vector3f((float) -pos.getX(), (float) -pos.getY(), (float) -pos.getZ()));
+        Quaternionf orientation = new Quaternionf(skyRotation).mul(DeepSpaceHelper.adapt(planet.getRotationAtTime(date)).get(new Quaternionf()));
+
+        ps.translate(toBody.x * parallaxFactor, toBody.y * parallaxFactor, toBody.z * parallaxFactor);
         ps.pushPose();
-        ps.mulPose(DeepSpaceHelper.adapt(planet.getRotationAtTime(date)).get(new Quaternionf()));
+        ps.mulPose(orientation);
 
         Matrix4f matrix = ps.last().pose();
 
@@ -85,10 +74,12 @@ public class PlanetRenderer {
         boolean isSphere = dev.devce.rocketnautics.RocketConfig.SERVER.planetShape.get() == dev.devce.rocketnautics.RocketConfig.PlanetShape.SPHERE;
 
         if (planet.extras().star()) {
-            StarRenderer.render(planet, isSphere, size, parallaxFactor, camera, date, frame, pos);
+            StarRenderer.render(planet, isSphere, size, parallaxFactor, camera, toBody, orientation, sky);
             ps.popPose();
             return;
         }
+
+        SurfaceTexture texture = surfaceTexture(planet);
 
         Vector3f lightDir;
         Vector3f light;
@@ -103,7 +94,7 @@ public class PlanetRenderer {
             }).orElse(Vector3D.ZERO);
 
             l = lightSourcePosInOurFrame.getNormSq() > 1e-6 ? lightSourcePosInOurFrame.normalize() : new Vector3D(1, 0, 0);
-            lightDir = new Vector3f((float)l.getX(), (float)l.getY(), (float)l.getZ());
+            lightDir = skyRotation.transform(new Vector3f((float)l.getX(), (float)l.getY(), (float)l.getZ()));
 
             l = planet.getRotationAtTime(date).applyInverseTo(l);
             light = new Vector3f((float)l.getX(), (float)l.getY(), (float)l.getZ());
@@ -111,15 +102,16 @@ public class PlanetRenderer {
 
         if (planetNormalShader != null) {
             planetNormalShader.safeGetUniform("LightDir").set(light);
+            // The baked sets have object-space normal maps; any other texture is lit by the mesh's own shape.
+            planetNormalShader.safeGetUniform("NormalSource").set(texture != null && texture.normals() != null ? 0 : (isSphere ? 1 : 2));
             RenderSystem.setShader(() -> planetNormalShader);
         } else {
             RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
         }
 
-        PreparedTexture texture = planetTextures.get(planet.id());
         if (texture != null) {
-            texture.setShaderTexture();
-            RenderSystem.setShaderTexture(1, texture.getNormalId());
+            RenderSystem.setShaderTexture(0, texture.albedo());
+            RenderSystem.setShaderTexture(1, texture.normals() != null ? texture.normals() : texture.albedo());
         }
 
         VertexBuffer VBO = isSphere ? SPHERE_VBO : CUBE_VBO;
@@ -225,8 +217,6 @@ public class PlanetRenderer {
                 }
             }
 
-            RenderTarget target = Minecraft.getInstance().getMainRenderTarget();
-
             ResourceLocation shaderId = ResourceLocation.fromNamespaceAndPath(RocketNautics.MODID, "atmosphere");
             ResourceLocation fboId = ResourceLocation.fromNamespaceAndPath(RocketNautics.MODID, "atmosphere_fbo");
 
@@ -242,11 +232,11 @@ public class PlanetRenderer {
                     shader.bind();
 
                     RenderSystem.activeTexture(GL13.GL_TEXTURE0);
-                    GL11.glBindTexture(GL11.GL_TEXTURE_2D, target.getColorTextureId());
+                    GL11.glBindTexture(GL11.GL_TEXTURE_2D, sky.colorTexture());
                     shader.getUniformSafe("sDiffuse").setInt(0);
 
                     RenderSystem.activeTexture(GL13.GL_TEXTURE1);
-                    GL11.glBindTexture(GL11.GL_TEXTURE_2D, target.getDepthTextureId());
+                    GL11.glBindTexture(GL11.GL_TEXTURE_2D, sky.depthTexture());
                     shader.getUniformSafe("sDiffuseDepth").setInt(1);
 
                     RenderSystem.activeTexture(GL13.GL_TEXTURE2);
@@ -272,12 +262,8 @@ public class PlanetRenderer {
                     shader.getUniformSafe("scatteringCoefficients").setVector(scatteringCoefficients);
 
                     Matrix4f transform = new Matrix4f()
-                            .translate(new Vector3f(
-                                    -(float)pos.getX(),
-                                    -(float)pos.getY(),
-                                    -(float)pos.getZ()
-                            ).mul(parallaxFactor*100).add(camera.getPosition().toVector3f()))
-                            .rotate(DeepSpaceHelper.adapt(planet.getRotationAtTime(date)).get(new Quaternionf()))
+                            .translate(new Vector3f(toBody).mul(parallaxFactor*100).add(camera.getPosition().toVector3f()))
+                            .rotate(orientation)
                             .scale(size);
                     Matrix4f invTransform = new Matrix4f(transform).invert();
                     shader.getUniformSafe("transform").setMatrix(transform);
@@ -296,18 +282,18 @@ public class PlanetRenderer {
                     ShaderProgram.unbind();
 
                     GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, atmosphereFBO.getId());
-                    GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, target.frameBufferId);
+                    GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, sky.fbo());
 
                     GL30.glBlitFramebuffer(
                             0, 0,
                             atmosphereFBO.getWidth(), atmosphereFBO.getHeight(),
                             0, 0,
-                            target.width, target.height,
+                            sky.width(), sky.height(),
                             GL11.GL_COLOR_BUFFER_BIT,
                             GL11.GL_NEAREST
                     );
 
-                    GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, target.frameBufferId);
+                    sky.bindWrite();
                 }
             }
         }
@@ -318,6 +304,67 @@ public class PlanetRenderer {
         RenderSystem.enableDepthTest();
 
         ps.popPose();
+    }
+
+    /** A body's surface: the albedo strip and, for the baked sets, the object-space normal strip. */
+    private record SurfaceTexture(ResourceLocation albedo, @Nullable ResourceLocation normals) {}
+
+    /**
+     * The mod's stock planet images (Legacy's flat patterns) and the baked set Modern shows in their place. A planet
+     * with any other planet_texture, a biome map or a custom image, is shown with that texture.
+     */
+    private static final Map<ResourceLocation, String> BAKED_FOR_STOCK_TEXTURES = Map.of(
+            ResourceLocation.fromNamespaceAndPath(RocketNautics.MODID, "textures/planet/mars.png"), "planet_2_mars_seed_882",
+            ResourceLocation.fromNamespaceAndPath(RocketNautics.MODID, "textures/planet/ice_planet.png"), "planet_3_mercury_seed_883",
+            ResourceLocation.fromNamespaceAndPath(RocketNautics.MODID, "textures/planet/gas_giant.png"), "planet_4_venus_seed_884"
+    );
+
+    /**
+     * What to paint a planet with. With {@code modernPlanetTextures = WORLD} (the default) that is the planet's own
+     * planet_texture, as the server sends it to both sky modes: the overworld and the moon show your world's biomes, a
+     * datapack planet its own image. Planets using a stock image get the matching baked set. Until the server's answer
+     * arrives, and with {@code BAKED}, the baked set picked by the planet's name, as before 379.
+     */
+    private static @Nullable SurfaceTexture surfaceTexture(CubePlanet planet) {
+        if (RocketConfig.CLIENT.modernPlanetTextures.get() == RocketConfig.ModernPlanetTextures.WORLD) {
+            PreparedTexture own = DeepSpaceHandler.serverTexture(planet.id());
+            if (own != null) {
+                String baked = BAKED_FOR_STOCK_TEXTURES.get(own.getId());
+                if (baked == null) return new SurfaceTexture(own.getId(), null);
+                return bakedSet(baked);
+            }
+        }
+        return bakedSet(getBakedPlanetFolderName(planet.frame().getName()));
+    }
+
+    private static @Nullable SurfaceTexture bakedSet(String folder) {
+        // containsKey, not get: a set that failed to load keeps a null entry instead of being retried (and registering
+        // new textures) every frame.
+        if (!planetTextures.containsKey(folder)) {
+            ResourceLocation bakedTex = loadBakedPlanetTexture(folder);
+            ResourceLocation bakedNormalTex = loadBakedPlanetNormalTexture(folder);
+
+            PreparedTexture texture = null;
+            if (bakedTex == null || bakedNormalTex == null) {
+                if (bakedTex != null) Minecraft.getInstance().getTextureManager().release(bakedTex);
+                if (bakedNormalTex != null) Minecraft.getInstance().getTextureManager().release(bakedNormalTex);
+            } else {
+                texture = new PreparedTexture() {
+                    @Override public ResourceLocation getId() { return bakedTex; }
+                    @Override public ResourceLocation getNormalId() { return bakedNormalTex; }
+
+                    @Override
+                    public void retire() {
+                        Minecraft.getInstance().getTextureManager().release(bakedTex);
+                        Minecraft.getInstance().getTextureManager().release(bakedNormalTex);
+                    }
+                };
+            }
+
+            planetTextures.put(folder, texture);
+        }
+        PreparedTexture texture = planetTextures.get(folder);
+        return texture == null ? null : new SurfaceTexture(texture.getId(), texture.getNormalId());
     }
 
     private static String getBakedPlanetFolderName(String planetName) {
@@ -336,8 +383,7 @@ public class PlanetRenderer {
         return "planet_0_earth_seed_880";
     }
 
-    private static ResourceLocation loadBakedPlanetTexture(String planetName, int planetId) {
-        String folderName = getBakedPlanetFolderName(planetName);
+    private static ResourceLocation loadBakedPlanetTexture(String folderName) {
         Minecraft mc = Minecraft.getInstance();
 
         try {
@@ -386,18 +432,17 @@ public class PlanetRenderer {
             }
 
             DynamicTexture constructed = new DynamicTexture(sheet);
-            ResourceLocation id = mc.getTextureManager().register("rocketnautics_baked_planet_" + planetId, constructed);
+            ResourceLocation id = mc.getTextureManager().register("rocketnautics_baked_planet_" + folderName, constructed);
             constructed.setFilter(false, false);
             sheet.close();
             return id;
         } catch (Exception e) {
-            RocketNautics.LOGGER.error("Failed to load baked planet texture for " + planetName, e);
+            RocketNautics.LOGGER.error("Failed to load baked planet texture " + folderName, e);
             return null;
         }
     }
 
-    private static ResourceLocation loadBakedPlanetNormalTexture(String planetName, int planetId) {
-        String folderName = getBakedPlanetFolderName(planetName);
+    private static ResourceLocation loadBakedPlanetNormalTexture(String folderName) {
         Minecraft mc = Minecraft.getInstance();
 
         try {
@@ -446,12 +491,12 @@ public class PlanetRenderer {
             }
 
             DynamicTexture constructed = new DynamicTexture(sheet);
-            ResourceLocation id = mc.getTextureManager().register("rocketnautics_baked_planet_normal_" + planetId, constructed);
+            ResourceLocation id = mc.getTextureManager().register("rocketnautics_baked_planet_normal_" + folderName, constructed);
             constructed.setFilter(false, false);
             sheet.close();
             return id;
         } catch (Exception e) {
-            RocketNautics.LOGGER.error("Failed to load baked planet normal texture for " + planetName, e);
+            RocketNautics.LOGGER.error("Failed to load baked planet normal texture " + folderName, e);
             return null;
         }
     }
@@ -469,11 +514,11 @@ public class PlanetRenderer {
     private static final Map<Integer, Integer> planetAtmosphereOpticalDepthMaps = new HashMap<>();
     private static boolean opticalDepthMapsForSpheres;
 
-    /** Per planet id: the baked albedo and normal cube maps, or null when they failed to load. */
-    private static final Map<Integer, PreparedTexture> planetTextures = new HashMap<>();
+    /** Per baked set (its folder under textures/planet_pack): the albedo and normal cube maps, or null when they failed to load. */
+    private static final Map<String, PreparedTexture> planetTextures = new HashMap<>();
 
     /**
-     * Frees the GPU memory kept per planet id: the baked planet textures and the optical-depth tables. They are made
+     * Frees the GPU memory this renderer keeps: the baked planet textures and the optical-depth tables. They are made
      * again on demand. Called when a new universe arrives, when leaving a world (ClientUniverse) and on a resource
      * reload (so resource packs reach the baked textures). Render thread only.
      */

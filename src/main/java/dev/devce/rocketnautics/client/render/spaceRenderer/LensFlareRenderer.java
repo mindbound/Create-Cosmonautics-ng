@@ -1,6 +1,5 @@
 package dev.devce.rocketnautics.client.render.spaceRenderer;
 
-import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import dev.devce.rocketnautics.RocketNautics;
@@ -8,7 +7,6 @@ import foundry.veil.api.client.render.VeilRenderSystem;
 import foundry.veil.api.client.render.framebuffer.AdvancedFbo;
 import foundry.veil.api.client.render.shader.program.ShaderProgram;
 import net.minecraft.client.Camera;
-import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Vector2f;
 import org.joml.Vector3f;
@@ -26,16 +24,15 @@ public class LensFlareRenderer {
 
     public static void enqueue(Vector3f lightPos) { queue.add(lightPos); }
 
-    public static void renderQueue(Camera camera) {
+    public static void renderQueue(Camera camera, SkyTarget sky) {
         while (!queue.isEmpty()) {
             Vector3f pos = queue.poll();
-            render(pos, camera);
+            render(pos, camera, sky);
         }
     }
 
-    public static void render(Vector3f lightPos, Camera camera) {
-        RenderTarget target = Minecraft.getInstance().getMainRenderTarget();
-
+    /** Reads the sky drawn so far (colour, and depth for planets covering the light) and adds the flare onto it. */
+    public static void render(Vector3f lightPos, Camera camera, SkyTarget sky) {
         Vector3f toLight = new Vector3f(lightPos).sub(camera.getPosition().toVector3f()).normalize();
         Vector3f forward = new Vector3f(0, 0, -1).rotate(camera.rotation()).normalize();
         // A light behind the camera projects to a mirrored point in front of it: no flare then.
@@ -62,11 +59,11 @@ public class LensFlareRenderer {
                 RenderSystem.clear(GL11.GL_COLOR_BUFFER_BIT, true);
 
                 RenderSystem.activeTexture(GL13.GL_TEXTURE0);
-                GL11.glBindTexture(GL11.GL_TEXTURE_2D, target.getColorTextureId());
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, sky.colorTexture());
                 shader.getUniformSafe("sDiffuse").setInt(0);
 
                 RenderSystem.activeTexture(GL13.GL_TEXTURE1);
-                GL11.glBindTexture(GL11.GL_TEXTURE_2D, target.getDepthTextureId());
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, sky.depthTexture());
                 shader.getUniformSafe("sDiffuseDepth").setInt(1);
 
                 shader.getUniformSafe("uResolution").setVector(new Vector2f(lfFBO.getWidth(), lfFBO.getHeight()));
@@ -86,8 +83,7 @@ public class LensFlareRenderer {
 
                 ShaderProgram.unbind();
 
-                target.bindWrite(true);
-                RenderSystem.viewport(0, 0, target.width, target.height);
+                sky.bindWrite();
 
                 RenderSystem.enableBlend();
                 RenderSystem.blendFunc(GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE);
@@ -104,7 +100,7 @@ public class LensFlareRenderer {
                     GL11.glBindTexture(GL11.GL_TEXTURE_2D, lfFBO.getColorTextureAttachment(0).getId());
                     composite.getUniformSafe("sComposite").setInt(0);
 
-                    composite.getUniformSafe("uResolution").setVector(new Vector2f(target.width, target.height));
+                    composite.getUniformSafe("uResolution").setVector(new Vector2f(sky.width(), sky.height()));
 
                     GL30.glBindVertexArray(FULLSCREEN_VAO);
                     GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);

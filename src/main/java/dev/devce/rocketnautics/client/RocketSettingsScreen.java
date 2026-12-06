@@ -237,6 +237,18 @@ public class RocketSettingsScreen extends Screen {
             }
         );
 
+        String[] planetTextures = { "Your World", "Baked" };
+        list.addCycle(
+            "Planet Textures (Modern)",
+            "Your World shows each planet's own texture: your biomes on the overworld and moon. Baked uses the built-in sets.",
+            planetTextures,
+            RocketConfig.CLIENT.modernPlanetTextures.get().ordinal(),
+            val -> {
+                RocketConfig.CLIENT.modernPlanetTextures.set(RocketConfig.ModernPlanetTextures.values()[val]);
+                RocketConfig.CLIENT.modernPlanetTextures.save();
+            }
+        );
+
         list.addToggle(
             "Engine Plume Merging",
             "Clusters adjacent rocket thruster exhaust plumes into unified realistic fiery streams.",

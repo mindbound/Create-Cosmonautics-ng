@@ -208,6 +208,22 @@ public final class DeepSpaceHandler {
     
     private static final int MAX_CACHED_PLANET_TEXTURES = 32;
 
+    /**
+     * A planet's own texture as the server makes it from its planet_texture (a biome map, or the image it names), or
+     * null while that is on its way: the first call asks the server, and {@link #receiveRenderData} files the answer.
+     * Legacy draws with these; the Modern sky uses them too since 379. Render thread only.
+     */
+    public static @Nullable PreparedTexture serverTexture(int planetId) {
+        IntObjectPair<PreparedTexture> render = KNOWN_RENDER_DATA.get(planetId);
+        if (render != null && render.leftInt() == SkyHandler.getMaximumScale() && render.right() != null) {
+            return render.right();
+        }
+        if (!AWAITING_SERVER.put(planetId, true)) {
+            PacketDistributor.sendToServer(new PlanetRenderRequestPayload(new int[] { planetId }, SkyHandler.getMaximumScale()));
+        }
+        return null;
+    }
+
     public static void receiveRenderData(int id, Either<ColorPalette, ResourceLocation> data, int powerScale) {
         // Evict oldest texture if cache capacity exceeded to prevent VRAM accumulation
         if (KNOWN_RENDER_DATA.size() >= MAX_CACHED_PLANET_TEXTURES && !KNOWN_RENDER_DATA.containsKey(id)) {

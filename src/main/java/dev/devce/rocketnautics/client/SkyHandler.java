@@ -98,8 +98,11 @@ public class SkyHandler {
             float visibility = (float) Mth.clamp((camY - 1000.0) / 500.0, 0.0, 1.0);
             if (visibility > 0) {
 
-                // Render custom HD skybox at high altitude!
-                renderSkybox(poseStack, visibility, camera, celestialAngle);
+                // Render custom HD skybox at high altitude! Not where the Modern sky already drew the star field and
+                // the universe under this view (the moon since 379): it would cover them.
+                if (!dev.devce.rocketnautics.client.render.spaceRenderer.SpaceRenderer.drawsSurfaceSky(level)) {
+                    renderSkybox(poseStack, visibility, camera, celestialAngle);
+                }
 
                 Matrix4f matrix = poseStack.last().pose();
 

@@ -59,9 +59,11 @@ import java.util.concurrent.TimeUnit;
  * it (which saves), checks the probe runs the graph, then reopens it and checks the name and the live values.
  * Then the MFD cartridge studio, then the deep-space sky: orbit the overworld and photograph it with the Modern and
  * the Legacy sky renderer. Last a sky tour: the Modern lens flare (the sun ahead, off-centre, off-screen and behind,
- * around the overworld and around the sun), ghasts in front of the planet, the instance box's forcefield, the Modern
- * sky's per-planet GPU resources across a new universe, Create: Atmospherics' sky events in deep space and the
- * overworld when that mod is in the run's mods folder, Veil's active post pipelines on a planet, and the End's sky.
+ * around the overworld and around the sun), the HDR sky buffer, the overworld's own texture against the baked one,
+ * ghasts in front of the planet, the instance box's forcefield, the Modern sky's per-planet GPU resources across a
+ * new universe, Create: Atmospherics' sky events in deep space and the overworld when that mod is in the run's mods
+ * folder, culling near the gas giant, the sky from the moon's surface, Veil's active post pipelines on a planet, and
+ * the End's sky.
  * Screenshots go to the run's screenshots folder, the verdict to smoke-result.txt. Runs only with
  * {@code -Drocketnautics.clientSmoke=true}, in a singleplayer world ({@code ./gradlew runClientSmoke}).
  */
@@ -351,9 +353,9 @@ public final class ClientSmoke {
                 skyShotPending = true;
                 wait = 40;
             }
-            // The sky tour (buildTour): the lens flare, things in front of a planet, the forcefield, GPU resources across
-            // a new universe, Create: Atmospherics' sky events if it is installed, Veil's post pipelines on a planet,
-            // then the End's sky.
+            // The sky tour (buildTour): the lens flare, the HDR buffer, planet textures, things in front of a planet, the
+            // forcefield, GPU resources across a new universe, Create: Atmospherics' sky events if it is installed,
+            // culling, the moon's sky, Veil's post pipelines on a planet, then the End's sky.
             case 23 -> {
                 if (tourIndex >= TOUR.size()) {
                     mc.options.hideGui = false;
@@ -442,6 +444,7 @@ public final class ClientSmoke {
     private static void flareShots(String name) {
         for (int i = 0; i < FLARE_OFFSETS.length; i++) {
             aimAtSun(name + "_" + i, FLARE_OFFSETS[i]);
+            if (i == 0) hdrCheck(name + "_0, the sun ahead");
         }
         // The same aims with Legacy, which draws the sun with the pose stack (no Veil, no flare).
         skyMode(RocketConfig.SkyRenderingSystem.LEGACY);
@@ -523,6 +526,256 @@ public final class ClientSmoke {
             return 5;
         });
         skyMode(RocketConfig.SkyRenderingSystem.MODERN);
+    }
+
+    /** The direction a body is drawn in from deep space, as UniverseRenderer draws it (-posInMyFrame). */
+    private static org.hipparchus.geometry.euclidean.threed.Vector3D drawnFromOrbit(dev.devce.rocketnautics.content.orbit.universe.CubePlanet body) {
+        var position = ClientUniverse.getReceivedPosition();
+        var date = ClientUniverse.getRenderDate(0);
+        return body.posInMyFrame(date, position.getPosition(date), position.getFrame()).negate();
+    }
+
+    private static dev.devce.rocketnautics.content.orbit.universe.CubePlanet body(String name) {
+        return ClientUniverse.getUniverse().getPlanets().stream().filter(p -> p.frame().getName().equalsIgnoreCase(name))
+                .findFirst().orElseThrow();
+    }
+
+    /** Turns the player to look along d (world axes) plus {pitch, yaw} degrees. */
+    private static void look(Minecraft mc, org.joml.Vector3f d, float[] offset) {
+        d = new org.joml.Vector3f(d).normalize();
+        float yaw = (float) Math.toDegrees(Math.atan2(-d.x, d.z));
+        float pitch = (float) Math.toDegrees(Math.asin(-d.y));
+        mc.player.setYRot(yaw + offset[1]);
+        mc.player.setXRot(net.minecraft.util.Mth.clamp(pitch + offset[0], -90, 90));
+    }
+
+    private static org.joml.Vector3f f(org.hipparchus.geometry.euclidean.threed.Vector3D v) {
+        return new org.joml.Vector3f((float) v.getX(), (float) v.getY(), (float) v.getZ());
+    }
+
+    /**
+     * Reads back the Modern sky's RGBA16F buffer (sky_hdr, sky notes item 10) and logs how many pixels went past 1.0:
+     * the ones the 8-bit target clipped, each channel on its own, before 379.
+     */
+    private static void hdrCheck(String what) {
+        TOUR.add(mc -> {
+            var sky = dev.devce.rocketnautics.client.render.spaceRenderer.SkyTarget.hdrBuffer();
+            check(sky != null, "the Modern sky draws into its RGBA16F buffer (" + what + ")");
+            if (sky == null) return 0;
+            int n = sky.width() * sky.height();
+            java.nio.FloatBuffer buf = org.lwjgl.system.MemoryUtil.memAllocFloat(n * 4);
+            try {
+                com.mojang.blaze3d.platform.GlStateManager._bindTexture(sky.colorTexture());
+                org.lwjgl.opengl.GL11.glGetTexImage(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 0, org.lwjgl.opengl.GL11.GL_RGBA,
+                        org.lwjgl.opengl.GL11.GL_FLOAT, buf);
+                com.mojang.blaze3d.platform.GlStateManager._bindTexture(0);
+                int over = 0;
+                float max = 0;
+                for (int i = 0; i < n; i++) {
+                    float m = Math.max(buf.get(i * 4), Math.max(buf.get(i * 4 + 1), buf.get(i * 4 + 2)));
+                    if (m > 1.0f) over++;
+                    max = Math.max(max, m);
+                }
+                LOG.info("SMOKE hdr {}: {} of {} sky pixels above 1.0 (max {}), which the 8-bit target clipped before 379",
+                        what, over, n, String.format("%.2f", max));
+            } finally {
+                org.lwjgl.system.MemoryUtil.memFree(buf);
+            }
+            return 0;
+        });
+    }
+
+    /**
+     * The overworld from 20,000 km with modernPlanetTextures WORLD (its own planet_texture, a biome map of this world) and
+     * BAKED (the built-in earth set): planets_world, planets_baked (sky notes item 5).
+     */
+    private static void planetTextureShots() {
+        // 20,000 km out on the overworld's day side: the sun behind us, the whole planet lit.
+        orbitAt("overworld", 20000000, mc -> {
+            var sun = ClientUniverse.getUniverse().getPlanets().stream().filter(p -> p.extras().star()).findFirst().orElseThrow();
+            var toSun = sun.getPosition(ClientUniverse.getRenderDate(0), body("overworld").orekitFrame());
+            return toSun.getX() >= 0 ? 0 : 180;
+        });
+        TOUR.add(mc -> dev.devce.rocketnautics.client.DeepSpaceHandler.serverTexture(body("overworld").id()) != null ? 20 : -1);
+        TOUR.add(mc -> {
+            var texture = dev.devce.rocketnautics.client.DeepSpaceHandler.serverTexture(body("overworld").id());
+            check(texture != null && !texture.getId().getPath().startsWith("textures/planet"),
+                    "the overworld's own texture (a biome map of this world) reached the Modern sky: " + (texture == null ? null : texture.getId()));
+            mc.options.hideGui = true;
+            look(mc, f(drawnFromOrbit(body("overworld"))), new float[]{0, 0});
+            return 40;
+        });
+        TOUR.add(mc -> {
+            shot(mc, "planets_world");
+            RocketConfig.CLIENT.modernPlanetTextures.set(RocketConfig.ModernPlanetTextures.BAKED);
+            return 40;
+        });
+        TOUR.add(mc -> {
+            shot(mc, "planets_baked");
+            RocketConfig.CLIENT.modernPlanetTextures.set(RocketConfig.ModernPlanetTextures.WORLD);
+            return 20;
+        });
+    }
+
+    /** The angle, in degrees, of our position around the body we orbit, in the orbit's (XY) plane. */
+    private static double orbitAngle() {
+        var position = ClientUniverse.getReceivedPosition();
+        var p = position.getPosition(ClientUniverse.getRenderDate(0));
+        return Math.toDegrees(Math.atan2(p.getY(), p.getX()));
+    }
+
+    /**
+     * Puts us in a circular orbit {@code altitude} metres above {@code body}, at {@code angle} degrees around it now
+     * (the orbit command's phase is the angle at the universe's epoch, so the first insertion measures how far the
+     * orbit has turned since). Orbits lie in the XY plane, so angle 0 puts the body due -X of us, on the horizon.
+     */
+    private static void orbitAt(String body, double altitude, java.util.function.ToDoubleFunction<Minecraft> angle) {
+        commands(String.format(java.util.Locale.ROOT, "cosmo orbit %s %.0f 0 0", body, altitude));
+        TOUR.add(mc -> ClientUniverse.hasReceivedPosition()
+                && body.equalsIgnoreCase(ClientUniverse.getReceivedPosition().getFrame().getName()) ? 60 : -1);
+        double[] target = new double[1];
+        TOUR.add(mc -> {
+            target[0] = angle.applyAsDouble(mc);
+            double turned = orbitAngle();
+            long phase = Math.floorMod(Math.round(target[0] - turned), 360L);
+            LOG.info("SMOKE orbit {}: the orbit turned {} deg since the epoch; inserting at phase {} for {} deg now",
+                    body, String.format("%.1f", turned), phase, String.format("%.1f", target[0]));
+            command(mc, String.format(java.util.Locale.ROOT, "cosmo orbit %s %.0f 0 %d", body, altitude, phase));
+            return 20;
+        });
+        TOUR.add(mc -> ClientUniverse.hasReceivedPosition()
+                && Math.abs(Math.IEEEremainder(orbitAngle() - target[0], 360)) < 2 ? 60 : -1);
+    }
+
+    /**
+     * Culling (sky notes item 9). From 9,950 km above the gas giant (22,550 km from its centre) the camera looks 78
+     * degrees to one side of it: its limb is still on screen. The rule before 379 (centre more than about 77 degrees
+     * off with FOV 70, and farther than about 22,400 km) skipped it there; the view-cone test keeps it. cull_centre,
+     * cull_limb.
+     */
+    private static void cullShots() {
+        orbitAt("gas_giant", 9950000, mc -> 0);
+        float[][] aims = {{0, 0}, {0, 78}};
+        String[] names = {"cull_centre", "cull_limb"};
+        for (int i = 0; i < aims.length; i++) {
+            float[] aim = aims[i];
+            String name = names[i];
+            TOUR.add(mc -> {
+                mc.options.hideGui = true;
+                look(mc, f(drawnFromOrbit(body("gas_giant"))), aim);
+                return 40;
+            });
+            TOUR.add(mc -> {
+                var drawn = drawnFromOrbit(body("gas_giant"));
+                var dir = f(drawn).normalize();
+                var forward = mc.gameRenderer.getMainCamera().getLookVector();
+                double off = Math.toDegrees(Math.acos(net.minecraft.util.Mth.clamp(forward.dot(dir), -1f, 1f)));
+                float fov = mc.options.fov().get() / 180.0f;
+                float alignment = Math.clamp((forward.dot(dir) + 1.0f) * 0.5f, 0.0f, 1.0f);
+                boolean oldRuleSkips = alignment < 1 - fov && drawn.getNormSq() > 5 * 10e13f;
+                LOG.info("SMOKE cull {}: gas giant {} km away, centre {} deg off the view axis; the rule before 379 {}",
+                        name, Math.round(drawn.getNorm() / 1000), String.format("%.1f", off), oldRuleSkips ? "skipped it" : "drew it");
+                if (name.equals("cull_limb")) check(oldRuleSkips, "the old culling rule would have skipped the gas giant whose limb is on screen");
+                shot(mc, name);
+                return 5;
+            });
+        }
+    }
+
+    /**
+     * The Modern sky from the moon's surface (sky notes item 1): Earth, the sun and the star field, and the same view
+     * with Legacy (which draws nothing there). Checks that the sun is drawn at the height the moon's clock gives it.
+     * moon_earth, moon_sun, moon_up, moon_horizon, moon_earth_legacy, moon_high (1,100 m: with Cosmonautics'
+     * high-altitude view).
+     */
+    private static void moonShots() {
+        // 100,000 ticks (5,000 s) on, about 62 degrees further round the moon's 8-hour month than the new world's
+        // eclipse line-up: the sun stands clear of Earth.
+        TOUR.add(mc -> {
+            var server = mc.getSingleplayerServer();
+            server.execute(() -> {
+                try {
+                    var data = dev.devce.rocketnautics.content.orbit.DeepSpaceData.getInstance(server);
+                    var ticks = dev.devce.rocketnautics.content.orbit.DeepSpaceData.class.getDeclaredField("universeTicks");
+                    ticks.setAccessible(true);
+                    ticks.setLong(data, ticks.getLong(data) + 100000);
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            return 60;
+        });
+        commands("gamemode creative", "execute in rocketnautics:moon run tp @s 0 140 0");
+        arriveIn(dev.devce.rocketnautics.content.RocketDimensions.MOON);
+        TOUR.add(mc -> {
+            mc.player.getAbilities().flying = true;
+            return 100;
+        });
+        TOUR.add(mc -> {
+            var cam = mc.gameRenderer.getMainCamera().getPosition();
+            var sky = dev.devce.rocketnautics.client.render.spaceRenderer.SpaceRenderer.surfaceSky(mc.level, cam, 0);
+            check(sky != null, "the Modern sky draws on the moon's surface");
+            if (sky == null) return 0;
+            var sun = ClientUniverse.getUniverse().getPlanets().stream().filter(p -> p.extras().star()).findFirst().orElseThrow();
+            var toSun = sky.skyRotation().transform(f(sun.posInMyFrame(sky.date(), sky.position().getPosition(), sky.planet().orekitFrame()).negate())).normalize();
+            double drawnElevation = Math.toDegrees(Math.asin(toSun.y));
+            long t = Math.floorMod(mc.level.getDayTime(), 24000L);
+            long fromNoon = Math.min(Math.abs(t - 6000), 24000 - Math.abs(t - 6000));
+            double clockElevation = 90.0 - fromNoon * 180.0 / 12000.0;
+            LOG.info("SMOKE moon: day time {}, sun drawn {} deg above the horizon, the clock puts it at {} deg",
+                    t, String.format("%.2f", drawnElevation), String.format("%.2f", clockElevation));
+            check(Math.abs(drawnElevation - clockElevation) < 2.0,
+                    "the moon sky's sun matches the moon's clock (" + String.format("%.1f", drawnElevation) + " vs " + String.format("%.1f", clockElevation) + " deg)");
+            return 0;
+        });
+        surfaceShot("moon_earth", "overworld");
+        surfaceShot("moon_sun", null);
+        shots("moon_up", new float[]{-90, 0});
+        TOUR.add(mc -> {
+            // Toward the sun, but level: the ground, the horizon and the black sky over it.
+            mc.player.setXRot(10);
+            return 40;
+        });
+        TOUR.add(mc -> {
+            shot(mc, "moon_horizon");
+            return 5;
+        });
+        skyMode(RocketConfig.SkyRenderingSystem.LEGACY);
+        surfaceShot("moon_earth_legacy", "overworld");
+        skyMode(RocketConfig.SkyRenderingSystem.MODERN);
+        commands("tp @s 0 1100 0");
+        TOUR.add(mc -> {
+            mc.player.getAbilities().flying = true;
+            return 100;
+        });
+        surfaceShot("moon_high", "overworld");
+    }
+
+    /** Looks from a planet's surface at a body (by frame name; null: the star) as the Modern sky draws it, then a shot. */
+    private static void surfaceShot(String file, @org.jetbrains.annotations.Nullable String bodyName) {
+        TOUR.add(mc -> {
+            mc.options.hideGui = true;
+            var cam = mc.gameRenderer.getMainCamera().getPosition();
+            var sky = dev.devce.rocketnautics.client.render.spaceRenderer.SpaceRenderer.surfaceSky(mc.level, cam, 0);
+            if (sky == null) {
+                // Legacy: the same aim, worked out as Modern would.
+                RocketConfig.CLIENT.skyRenderingSystem.set(RocketConfig.SkyRenderingSystem.MODERN);
+                sky = dev.devce.rocketnautics.client.render.spaceRenderer.SpaceRenderer.surfaceSky(mc.level, cam, 0);
+                RocketConfig.CLIENT.skyRenderingSystem.set(RocketConfig.SkyRenderingSystem.LEGACY);
+            }
+            var target = bodyName == null
+                    ? ClientUniverse.getUniverse().getPlanets().stream().filter(p -> p.extras().star()).findFirst().orElseThrow()
+                    : body(bodyName);
+            var dir = sky.skyRotation().transform(f(target.posInMyFrame(sky.date(), sky.position().getPosition(), sky.planet().orekitFrame()).negate()));
+            look(mc, dir, new float[]{0, 0});
+            LOG.info("SMOKE {}: {} at {} deg above the horizon", file, target.frame().getName(),
+                    String.format("%.1f", Math.toDegrees(Math.asin(new org.joml.Vector3f(dir).normalize().y))));
+            return 60;
+        });
+        TOUR.add(mc -> {
+            shot(mc, file);
+            return 5;
+        });
     }
 
     /** The size of one of PlanetRenderer's per-planet maps. */
@@ -615,6 +868,7 @@ public final class ClientSmoke {
             return 0;
         });
         shots("after_new_universe", new float[]{0, 90});
+        planetTextureShots();
         if (atmospherics) {
             // In deep space, the only place the Modern renderer draws. In the pack Atmospherics has no air there (its
             // dimension_air files), so it never starts events there by itself; here they are forced.
@@ -630,6 +884,8 @@ public final class ClientSmoke {
                 return 0;
             });
         }
+        cullShots();
+        moonShots();
         // A planet: the overworld at night, at ground level and at 1,600 m (Cosmonautics' high-altitude sky).
         commands("execute in minecraft:overworld run tp @s 0 100 -3000", "gamemode creative", "gamerule doDaylightCycle false",
                 "weather clear", "time set midnight");

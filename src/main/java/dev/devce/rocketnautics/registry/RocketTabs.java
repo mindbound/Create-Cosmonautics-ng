@@ -4,7 +4,6 @@ import com.simibubi.create.foundation.data.CreateRegistrate;
 import com.tterrag.registrate.util.entry.ItemProviderEntry;
 import com.tterrag.registrate.util.entry.RegistryEntry;
 import dev.devce.rocketnautics.RocketNautics;
-import dev.devce.rocketnautics.content.items.CreditsBookItem;
 import it.unimi.dsi.fastutil.objects.*;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -107,7 +106,6 @@ public class RocketTabs {
         }
 
         private static final List<String> RESOURCE_TAB_ORDER = List.of(
-            "credits_book",
             "music_disc_space",
             "space_helmet",
             "jetpack",
