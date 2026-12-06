@@ -7,11 +7,13 @@ import java.util.Iterator;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.redstone.link.IRedstoneLinkable;
 import com.simibubi.create.content.redstone.link.RedstoneLinkNetworkHandler.Frequency;
+import com.simibubi.create.infrastructure.config.AllConfigs;
 
 import net.createmod.catnip.data.Couple;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import org.joml.Vector3d;
 
 /**
  * Real Bridge to Create's Wireless Redstone Network.
@@ -52,7 +54,33 @@ public class LinkedSignalHandler {
         });
         
         link.lastUpdateTick = tickCounter;
+        link.receivedStrength = strongestInRange(level, link);
         return link.receivedStrength;
+    }
+
+    /**
+     * Create sets a listener's strength only when a transmitter on its frequency changes, so a receiver added next to a
+     * steady transmitter, or one that moves on a ship, would keep a stale value. Read the network directly instead,
+     * with Create's link range between world positions (a link on a ship counts where the ship is, as Sable does).
+     */
+    private static int strongestInRange(Level level, VirtualLink receiver) {
+        double range = AllConfigs.server().logistics.linkRange.get();
+        Vector3d at = worldCenter(level, receiver.getLocation());
+        int power = 0;
+        for (IRedstoneLinkable other : Create.REDSTONE_LINK_NETWORK_HANDLER.getNetworkOf(level, receiver)) {
+            if (other == receiver || other.isListening() || !other.isAlive()) continue;
+            if (worldCenter(level, other.getLocation()).distanceSquared(at) >= range * range) continue;
+            power = Math.max(power, other.getTransmittedStrength());
+            if (power >= 15) break;
+        }
+        return power;
+    }
+
+    private static Vector3d worldCenter(Level level, BlockPos pos) {
+        Vector3d center = new Vector3d(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+        dev.ryanhcode.sable.sublevel.SubLevel subLevel = dev.ryanhcode.sable.Sable.HELPER.getContaining(level, pos);
+        if (subLevel != null) subLevel.logicalPose().transformPosition(center);
+        return center;
     }
 
     public static void tick(Level level) {
@@ -132,7 +160,7 @@ public class LinkedSignalHandler {
                 if (subLevel != null) {
                     org.joml.Vector3d realPos = new org.joml.Vector3d(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
                     subLevel.logicalPose().transformPosition(realPos);
-                    return new BlockPos((int) realPos.x, (int) realPos.y, (int) realPos.z);
+                    return BlockPos.containing(realPos.x, realPos.y, realPos.z);
                 }
             }
             return pos;

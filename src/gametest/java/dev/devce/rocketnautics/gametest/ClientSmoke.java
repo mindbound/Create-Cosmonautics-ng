@@ -17,12 +17,17 @@ import dev.devce.rocketnautics.content.blocks.SputnikBlockEntity;
 import dev.devce.rocketnautics.content.sputnik.graph.node.AltitudeNode;
 import dev.devce.rocketnautics.content.sputnik.graph.node.AttitudeNode;
 import dev.devce.rocketnautics.content.sputnik.graph.node.GyrodyneNode;
+import dev.devce.rocketnautics.content.sputnik.graph.node.CommsReceiveNode;
+import dev.devce.rocketnautics.content.sputnik.graph.node.RedstoneLinkReceiveNode;
+import dev.devce.rocketnautics.content.sputnik.graph.node.RedstoneLinkSendNode;
+import dev.devce.rocketnautics.content.sputnik.graph.node.SputnikLinkNode;
 import dev.devce.rocketnautics.content.sputnik.graph.node.DisplayNode;
 import dev.devce.rocketnautics.content.sputnik.network.SputnikOpenRequestPayload;
 import dev.devce.rocketnautics.content.sputnik.storage.SputnikStorageManager;
 import dev.devce.rocketnautics.registry.RocketBlocks;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
+import net.minecraft.world.item.Items;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.BackupConfirmScreen;
 import net.minecraft.core.BlockPos;
@@ -135,6 +140,12 @@ public final class ClientSmoke {
                 // The sensors and actuators render too. A gyrodyne with ID -1 does nothing and shows no values.
                 addNode(model, AttitudeNode.class, 0, 140);
                 addNode(model, GyrodyneNode.class, 220, 140);
+                // Wireless: frequency items need an item picker; a Sputnik Link with ID 0 shows no values.
+                addNode(model, SputnikLinkNode.class, 440, 140);
+                addNode(model, CommsReceiveNode.class, 0, 300);
+                var linkReceive = addNode(model, RedstoneLinkReceiveNode.class, 220, 300);
+                linkReceive.getInputConstantsById().get("first").setValue(Items.DIAMOND);
+                addNode(model, RedstoneLinkSendNode.class, 440, 300);
                 add.getInputConstantsById().get("in2").setValue(1f);
                 for (var option : display.getNodeOptions()) {
                     if (option.id.equals("label")) display.getInputConstantsById().get(option.portModel.getUniqueName()).setValue(LABEL);
@@ -182,8 +193,13 @@ public final class ClientSmoke {
                     check(NAME.equals(display.getTitle().getString()), "title after reopening: " + display.getTitle().getString());
                     check(display.isRenamable(), "the reopened Display is renamable");
                 }
+                var linkReceive = find(editor.getGraph().graphModel, RedstoneLinkReceiveNode.class);
+                check(linkReceive != null && linkReceive.getInputConstantsById().get("first").getValue() == Items.DIAMOND,
+                        "Redstone Link Receive keeps its frequency item: "
+                                + (linkReceive == null ? "no node" : linkReceive.getInputConstantsById().get("first").getValue()));
                 long live = editor.getCurrentView().select(".rocketnautics_live_value", UIElement.class).count();
-                check(live >= 3 + 4, "live value labels in the reopened editor: " + live);
+                // Altitude, Add, Display; Attitude's 4; Comms Receive's 3; Redstone Link Receive's 2.
+                check(live >= 3 + 4 + 3 + 2, "live value labels in the reopened editor: " + live);
                 shot(mc, "smoke_3_reopened_live");
                 step = 10;
                 wait = 10;

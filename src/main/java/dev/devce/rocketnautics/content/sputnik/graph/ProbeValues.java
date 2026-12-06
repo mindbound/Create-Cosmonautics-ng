@@ -34,6 +34,23 @@ public final class ProbeValues {
         return text.length() > 64 ? text.substring(0, 61) + "..." : text;
     }
 
+    /** A redstone strength (0-15) from a wired value: numbers are rounded, true is 15. */
+    public static int signal(Object value) {
+        if (value instanceof Boolean b) return b ? 15 : 0;
+        if (value instanceof Number n) {
+            double d = n.doubleValue();
+            return Double.isNaN(d) ? 0 : (int) Math.max(0, Math.min(15, Math.round(d)));
+        }
+        return 0;
+    }
+
+    /** A number from a wired value: true is 1, anything else that isn't a number is the fallback. */
+    public static double number(Object value, double fallback) {
+        if (value instanceof Boolean b) return b ? 1 : 0;
+        if (value instanceof Number n && !Double.isNaN(n.doubleValue())) return n.doubleValue();
+        return fallback;
+    }
+
     private static String number(double d) {
         if (Double.isNaN(d) || Double.isInfinite(d)) return Double.toString(d);
         if (d == Math.rint(d) && Math.abs(d) < 1e15) return Long.toString((long) d);

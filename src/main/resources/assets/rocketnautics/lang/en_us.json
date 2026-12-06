@@ -352,5 +352,16 @@
   "sputnik_gimbal": "Gimbal",
   "kg.node.sputnik_gimbal.tooltip": "Points the nozzle of the engine with this ID: pitch and yaw, -1 to 1 each. An ID below 0 does nothing.",
   "sputnik_gyrodyne": "Gyrodyne",
-  "kg.node.sputnik_gyrodyne.tooltip": "Runs the gyrodyne with this ID. Mode: 0 Off, 1 SAS, 2 Hold, 3 Prograde, 4 Retrograde, 5 Normal, 6 Antinormal, 7 Radial in, 8 Radial out, 9 Horizon, 10 Sun; -1 leaves it. Enabled off switches it off."
+  "kg.node.sputnik_gyrodyne.tooltip": "Runs the gyrodyne with this ID. Mode: 0 Off, 1 SAS, 2 Hold, 3 Prograde, 4 Retrograde, 5 Normal, 6 Antinormal, 7 Radial in, 8 Radial out, 9 Horizon, 10 Sun; -1 leaves it. Enabled off switches it off.",
+  "sputnik_wireless": "Wireless",
+  "sputnik_link": "Sputnik Link",
+  "kg.node.sputnik_link.tooltip": "Talks to the Sputnik Link with this ID: Send (0-15, or true for 15) comes out of a link in receiver mode as redstone; Received is the redstone going into a link in transmitter mode. ID 0 does nothing.",
+  "sputnik_comms_send": "Comms Send",
+  "kg.node.sputnik_comms_send.tooltip": "Sends a number to every other probe listening on this channel, every tick while Enabled. Channel 0 sends nothing; the last probe to send on a channel wins.",
+  "sputnik_comms_receive": "Comms Receive",
+  "kg.node.sputnik_comms_receive.tooltip": "What another probe is sending on this channel, and that probe's ID. Active turns off two ticks after it stops.",
+  "sputnik_redstone_link_send": "Redstone Link Send",
+  "kg.node.sputnik_redstone_link_send.tooltip": "Transmits a strength (0-15, or true for 15) to Create Redstone Links on the frequency of two items, as a link at the probe would. Create's link range applies.",
+  "sputnik_redstone_link_receive": "Redstone Link Receive",
+  "kg.node.sputnik_redstone_link_receive.tooltip": "The strongest Create Redstone Link signal on the frequency of two items within Create's link range of the probe."
 }

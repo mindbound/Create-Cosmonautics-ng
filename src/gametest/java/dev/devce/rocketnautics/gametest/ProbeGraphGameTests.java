@@ -218,12 +218,12 @@ public final class ProbeGraphGameTests {
                 "display shows " + shown + ", expected altitude + 1 = " + expected);
     }
 
-    private static NodeModel addNode(Graph graph, Class<? extends Node> nodeClass) {
+    static NodeModel addNode(Graph graph, Class<? extends Node> nodeClass) {
         var data = new GraphNodeCreationData(graph.graphModel, new Vector2f(), SpawnFlags.DEFAULT, null);
         return (NodeModel) CustomGraphModelImpl.createNodeFromData(data, nodeClass);
     }
 
-    private static void setOption(NodeModel node, String optionId, Object value) {
+    static void setOption(NodeModel node, String optionId, Object value) {
         for (var option : node.getNodeOptions()) {
             if (option.id.equals(optionId)) {
                 node.getInputConstantsById().get(option.portModel.getUniqueName()).setValue(value);
@@ -234,7 +234,7 @@ public final class ProbeGraphGameTests {
         throw new IllegalArgumentException("no option " + optionId);
     }
 
-    private static NodeModel find(ProbeGraph graph, Class<? extends Node> nodeClass) {
+    static NodeModel find(ProbeGraph graph, Class<? extends Node> nodeClass) {
         for (var model : graph.graphModel.getNodeModels()) {
             if (model instanceof NodeModel node && model instanceof com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ICustomNodeModel custom
                     && nodeClass.isInstance(custom.getNode())) {
