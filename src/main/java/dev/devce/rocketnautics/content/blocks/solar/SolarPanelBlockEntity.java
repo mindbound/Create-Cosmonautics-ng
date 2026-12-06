@@ -2,7 +2,7 @@ package dev.devce.rocketnautics.content.blocks.solar;
 
 import com.simibubi.create.api.equipment.goggles.IHaveGoggleInformation;
 import dev.devce.rocketnautics.api.orbit.DeepSpaceHelper;
-import dev.devce.rocketnautics.client.DeepSpaceHandler;
+import dev.devce.rocketnautics.client.ClientUniverse;
 import dev.devce.rocketnautics.client.SableSubLevelLightingHandler;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.sublevel.SubLevel;
@@ -331,13 +331,13 @@ public class SolarPanelBlockEntity extends BlockEntity implements IHaveGoggleInf
             ).normalize();
         }
 
-        if (DeepSpaceHandler.hasReceivedPosition() && DeepSpaceHandler.getUniverse() != null) {
+        if (ClientUniverse.hasReceivedPosition() && ClientUniverse.getUniverse() != null) {
             try {
-                org.orekit.time.AbsoluteDate renderDate = DeepSpaceHandler.getRenderDate(0.0f);
-                Vector3D shipPos = DeepSpaceHandler.getReceivedPosition().getPosition(renderDate);
-                org.orekit.frames.Frame shipFrame = DeepSpaceHandler.getReceivedPosition().getFrame();
+                org.orekit.time.AbsoluteDate renderDate = ClientUniverse.getRenderDate(0.0f);
+                Vector3D shipPos = ClientUniverse.getReceivedPosition().getPosition(renderDate);
+                org.orekit.frames.Frame shipFrame = ClientUniverse.getReceivedPosition().getFrame();
 
-                return DeepSpaceHandler.getUniverse().getPlanets().stream()
+                return ClientUniverse.getUniverse().getPlanets().stream()
                         .filter(p -> p.extras() != null && p.extras().star())
                         .map(sol -> {
                             try {

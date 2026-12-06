@@ -1,7 +1,7 @@
 package dev.devce.rocketnautics.network;
 
 import dev.devce.rocketnautics.RocketNautics;
-import dev.devce.rocketnautics.client.DeepSpaceHandler;
+import dev.devce.rocketnautics.client.ClientUniverse;
 import dev.devce.rocketnautics.content.orbit.universe.DeepSpacePosition;
 import dev.devce.rocketnautics.content.orbit.universe.UniverseDefinition;
 import net.minecraft.network.FriendlyByteBuf;
@@ -28,7 +28,7 @@ public final class DeepSpacePositionPayload extends BufferPayload {
 
     @Override
     protected void read(FriendlyByteBuf buf) {
-        DeepSpaceHandler.receivePosition(buf);
+        ClientUniverse.receivePosition(buf);
     }
 
     @Override

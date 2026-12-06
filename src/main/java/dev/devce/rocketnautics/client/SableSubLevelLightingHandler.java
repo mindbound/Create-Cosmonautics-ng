@@ -63,16 +63,16 @@ public class SableSubLevelLightingHandler {
             return;
         }
 
-        if (DeepSpaceHandler.hasReceivedPosition() && DeepSpaceHandler.UNIVERSE != null) {
+        if (ClientUniverse.hasReceivedPosition() && ClientUniverse.getUniverse() != null) {
             try {
                 float partial = Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(true);
-                org.orekit.time.AbsoluteDate renderDate = DeepSpaceHandler.getRenderDate(partial);
+                org.orekit.time.AbsoluteDate renderDate = ClientUniverse.getRenderDate(partial);
                 org.hipparchus.geometry.euclidean.threed.Vector3D shipPos =
-                    DeepSpaceHandler.getReceivedPosition().getPosition(renderDate);
-                org.orekit.frames.Frame shipFrame = DeepSpaceHandler.getReceivedPosition().getFrame();
+                    ClientUniverse.getReceivedPosition().getPosition(renderDate);
+                org.orekit.frames.Frame shipFrame = ClientUniverse.getReceivedPosition().getFrame();
 
                 // Find Sol (or first star) and compute direction FROM ship TO star
-                Vector3D solDir = DeepSpaceHandler.UNIVERSE.getPlanets().stream()
+                Vector3D solDir = ClientUniverse.getUniverse().getPlanets().stream()
                     .filter(p -> p.extras() != null && p.extras().star())
                     .map(sol -> {
                         try {

@@ -13,7 +13,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ICustomNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.mojang.logging.LogUtils;
 import dev.devce.rocketnautics.RocketConfig;
-import dev.devce.rocketnautics.client.render.spaceRenderer.UniverseHelper;
+import dev.devce.rocketnautics.client.ClientUniverse;
 import dev.devce.rocketnautics.client.ui.probe.ProbeEditorScreen;
 import dev.devce.rocketnautics.content.RocketDimensions;
 import dev.devce.rocketnautics.content.blocks.SputnikBlockEntity;
@@ -58,8 +58,11 @@ import java.util.concurrent.TimeUnit;
  * probe next to the player, opens the editor, builds Altitude + 1 into a Display named "Altitude plus one", closes
  * it (which saves), checks the probe runs the graph, then reopens it and checks the name and the live values.
  * Then the MFD cartridge studio, then the deep-space sky: orbit the overworld and photograph it with the Modern and
- * the Legacy sky renderer. Last a sky tour: Create: Atmospherics' sky events in deep space and the overworld when that
- * mod is in the run's mods folder, Veil's active post pipelines on a planet, and the End's sky. Screenshots go to the run's screenshots folder, the verdict to smoke-result.txt. Runs only with
+ * the Legacy sky renderer. Last a sky tour: the Modern lens flare (the sun ahead, off-centre, off-screen and behind,
+ * around the overworld and around the sun), ghasts in front of the planet, the instance box's forcefield, the Modern
+ * sky's per-planet GPU resources across a new universe, Create: Atmospherics' sky events in deep space and the
+ * overworld when that mod is in the run's mods folder, Veil's active post pipelines on a planet, and the End's sky.
+ * Screenshots go to the run's screenshots folder, the verdict to smoke-result.txt. Runs only with
  * {@code -Drocketnautics.clientSmoke=true}, in a singleplayer world ({@code ./gradlew runClientSmoke}).
  */
 @EventBusSubscriber(modid = "rocketnautics_gametest", value = Dist.CLIENT)
@@ -315,7 +318,7 @@ public final class ClientSmoke {
                 deadline = 1200;
             }
             case 16 -> {
-                if (mc.level.dimension() == RocketDimensions.DEEP_SPACE && UniverseHelper.hasReceivedPosition()) {
+                if (mc.level.dimension() == RocketDimensions.DEEP_SPACE && ClientUniverse.hasReceivedPosition()) {
                     check(true, "in deep space with a position from the server");
                     RocketConfig.CLIENT.skyRenderingSystem.set(RocketConfig.SkyRenderingSystem.MODERN);
                     step = 17;
@@ -348,8 +351,9 @@ public final class ClientSmoke {
                 skyShotPending = true;
                 wait = 40;
             }
-            // The sky tour (buildTour): Create: Atmospherics' sky events if it is installed, Veil's post pipelines on a
-            // planet, then the End's sky.
+            // The sky tour (buildTour): the lens flare, things in front of a planet, the forcefield, GPU resources across
+            // a new universe, Create: Atmospherics' sky events if it is installed, Veil's post pipelines on a planet,
+            // then the End's sky.
             case 23 -> {
                 if (tourIndex >= TOUR.size()) {
                     mc.options.hideGui = false;
@@ -427,6 +431,141 @@ public final class ClientSmoke {
         }
     }
 
+    /** Camera offsets from the sun for flareShots, {pitch, yaw} in degrees: the sun ahead, left, lower right, off-screen (60), behind (150). */
+    private static final float[][] FLARE_OFFSETS = {{0, 0}, {0, 20}, {-10, -25}, {0, 60}, {0, 150}};
+
+    /**
+     * Points the camera at the sun plus each of FLARE_OFFSETS and takes name_0... The sun's direction is the one the
+     * Modern renderer draws it in (UniverseRenderer: -posInMyFrame); the flare's is the light position StarRenderer
+     * hands the flare (the star's position in our orbit's frame, taken as a world position).
+     */
+    private static void flareShots(String name) {
+        for (int i = 0; i < FLARE_OFFSETS.length; i++) {
+            aimAtSun(name + "_" + i, FLARE_OFFSETS[i]);
+        }
+        // The same aims with Legacy, which draws the sun with the pose stack (no Veil, no flare).
+        skyMode(RocketConfig.SkyRenderingSystem.LEGACY);
+        for (int i = 0; i < 2; i++) {
+            aimAtSun(name + "_legacy_" + i, FLARE_OFFSETS[i]);
+        }
+        skyMode(RocketConfig.SkyRenderingSystem.MODERN);
+    }
+
+    /**
+     * Ghasts 12, 30 and 60 blocks away in the direction of the planet we orbit, photographed with each sky mode
+     * (far_things_modern, far_things_legacy): a planet drawn by the sky must not hide what is in front of it. (Ghasts,
+     * not blocks: the player floats above the deep-space dimension's build height, where only ships have blocks.)
+     */
+    private static void farThingShots() {
+        TOUR.add(mc -> {
+            var universe = ClientUniverse.getUniverse();
+            var position = ClientUniverse.getReceivedPosition();
+            var date = ClientUniverse.getRenderDate(0);
+            var frame = position.getFrame();
+            var planet = universe.getPlanets().stream().filter(p -> p.frame().getName().equalsIgnoreCase(frame.getName()))
+                    .findFirst().orElseThrow();
+            var d = planet.posInMyFrame(date, position.getPosition(date), frame).negate().normalize();
+            var side = d.crossProduct(org.hipparchus.geometry.euclidean.threed.Vector3D.PLUS_J).normalize();
+            var camera = mc.gameRenderer.getMainCamera().getPosition();
+            command(mc, "difficulty normal"); // a peaceful world removes ghasts at once
+            int[][] spots = {{12, -5}, {30, 0}, {60, 12}};
+            for (int[] spot : spots) {
+                double x = camera.x + d.getX() * spot[0] + side.getX() * spot[1];
+                double y = camera.y + d.getY() * spot[0] + side.getY() * spot[1] - 2;
+                double z = camera.z + d.getZ() * spot[0] + side.getZ() * spot[1];
+                command(mc, String.format(java.util.Locale.ROOT, "summon minecraft:ghast %.1f %.1f %.1f {NoAI:1b,NoGravity:1b,Silent:1b}", x, y, z));
+            }
+            mc.options.hideGui = true;
+            mc.player.setYRot((float) Math.toDegrees(Math.atan2(-d.getX(), d.getZ())));
+            mc.player.setXRot((float) Math.toDegrees(Math.asin(-d.getY())));
+            LOG.info("SMOKE far things toward {} from {}, direction {}", planet.frame().getName(), camera, d);
+            return 60;
+        });
+        TOUR.add(mc -> {
+            shot(mc, "far_things_modern");
+            return 5;
+        });
+        skyMode(RocketConfig.SkyRenderingSystem.LEGACY);
+        TOUR.add(mc -> {
+            shot(mc, "far_things_legacy");
+            return 5;
+        });
+        skyMode(RocketConfig.SkyRenderingSystem.MODERN);
+    }
+
+    /**
+     * The instance box's forcefield from 4 blocks inside its +X wall, with a ghast 6 blocks beyond the wall
+     * (forcefield_modern, forcefield_legacy): both modes draw it after entities, so it lies over the ghast.
+     */
+    private static void forcefieldShots() {
+        TOUR.add(mc -> {
+            var camera = mc.gameRenderer.getMainCamera().getPosition();
+            var box = dev.devce.rocketnautics.content.orbit.DeepSpaceData.getBoxForPosition(camera).bounds();
+            command(mc, String.format(java.util.Locale.ROOT, "tp @s %.1f %.2f %.1f 270 0", box.maxX - 4, camera.y - 1.62, camera.z));
+            command(mc, String.format(java.util.Locale.ROOT, "summon minecraft:ghast %.1f %.1f %.1f {NoAI:1b,NoGravity:1b,Silent:1b}",
+                    box.maxX + 6, camera.y - 2, camera.z));
+            LOG.info("SMOKE forcefield: box {}, camera {}", box, camera);
+            return 60;
+        });
+        TOUR.add(mc -> {
+            mc.options.hideGui = true;
+            mc.player.setYRot(270);
+            mc.player.setXRot(0);
+            return 20;
+        });
+        TOUR.add(mc -> {
+            shot(mc, "forcefield_modern");
+            return 5;
+        });
+        skyMode(RocketConfig.SkyRenderingSystem.LEGACY);
+        TOUR.add(mc -> {
+            shot(mc, "forcefield_legacy");
+            return 5;
+        });
+        skyMode(RocketConfig.SkyRenderingSystem.MODERN);
+    }
+
+    /** The size of one of PlanetRenderer's per-planet maps. */
+    private static int planetResources(String field) {
+        try {
+            var f = dev.devce.rocketnautics.client.render.spaceRenderer.PlanetRenderer.class.getDeclaredField(field);
+            f.setAccessible(true);
+            return ((java.util.Map<?, ?>) f.get(null)).size();
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void aimAtSun(String file, float[] offset) {
+        TOUR.add(mc -> {
+            mc.options.hideGui = true;
+            var universe = ClientUniverse.getUniverse();
+            var position = ClientUniverse.getReceivedPosition();
+            var date = ClientUniverse.getRenderDate(0);
+            var frame = position.getFrame();
+            var sun = universe.getPlanets().stream().filter(p -> p.extras().star()).findFirst().orElseThrow();
+            var drawn = sun.posInMyFrame(date, position.getPosition(date), frame).negate();
+            var camera = mc.gameRenderer.getMainCamera().getPosition();
+            var flare = sun.getPosition(date, frame).subtract(new org.hipparchus.geometry.euclidean.threed.Vector3D(camera.x, camera.y, camera.z));
+            double apart = Math.toDegrees(org.hipparchus.geometry.euclidean.threed.Vector3D.angle(drawn, flare));
+            var d = drawn.normalize();
+            float yaw = (float) Math.toDegrees(Math.atan2(-d.getX(), d.getZ()));
+            float pitch = (float) Math.toDegrees(Math.asin(-d.getY()));
+            LOG.info("SMOKE flare {}: frame {}, sun at {} km, drawn at yaw {} pitch {}, flare light {} deg away",
+                    file, frame.getName(), Math.round(drawn.getNorm() / 1000), yaw, pitch, String.format("%.3f", apart));
+            mc.player.setYRot(yaw + offset[1]);
+            mc.player.setXRot(net.minecraft.util.Mth.clamp(pitch + offset[0], -90, 90));
+            return 40;
+        });
+        TOUR.add(mc -> {
+            var cam = mc.gameRenderer.getMainCamera();
+            LOG.info("SMOKE flare {}: camera yaw {} pitch {} (player {} {}), at {}", file, cam.getYRot(), cam.getXRot(),
+                    mc.player.getYRot(), mc.player.getXRot(), cam.getPosition());
+            shot(mc, file);
+            return 5;
+        });
+    }
+
     private static void skyMode(RocketConfig.SkyRenderingSystem mode) {
         TOUR.add(mc -> {
             RocketConfig.CLIENT.skyRenderingSystem.set(mode);
@@ -442,6 +581,40 @@ public final class ClientSmoke {
         float[] high = {-45, 0};
         float[] ahead = {-15, 180};
         boolean atmospherics = net.neoforged.fml.ModList.get().isLoaded("aeronauticswinds");
+        // The Modern lens flare (sky notes, item 3): the sun straight ahead, off-centre, off-screen and behind, first in
+        // an orbit around the overworld, then in one around the sun itself. Logs how far the flare's light position is
+        // from the sun as drawn.
+        flareShots("flare_earth");
+        farThingShots();
+        forcefieldShots();
+        commands("cosmo orbit sol 2000000000");
+        TOUR.add(mc -> {
+            var position = ClientUniverse.getReceivedPosition();
+            return ClientUniverse.hasReceivedPosition()
+                    && "sol".equalsIgnoreCase(position.getFrame().getName()) ? 100 : -1;
+        });
+        flareShots("flare_sol");
+        // A new universe from the server (the same one again here) frees the Modern sky's per-planet GPU resources
+        // (baked textures, optical-depth tables) and the client's position; the next position packet brings the sky
+        // back, and drawing makes them again. Leaving a world and a resource reload use the same release.
+        TOUR.add(mc -> {
+            int textures = planetResources("planetTextures");
+            int tables = planetResources("planetAtmosphereOpticalDepthMaps");
+            check(textures > 0, "the Modern sky made planet textures (" + textures + ") and optical-depth tables (" + tables + ")");
+            ClientUniverse.receiveUniverse(ClientUniverse.getUniverse());
+            textures = planetResources("planetTextures");
+            tables = planetResources("planetAtmosphereOpticalDepthMaps");
+            check(textures == 0 && tables == 0 && !ClientUniverse.hasReceivedPosition(),
+                    "a new universe freed them (" + textures + " textures, " + tables + " tables left) and the old position");
+            return 0;
+        });
+        TOUR.add(mc -> ClientUniverse.hasReceivedPosition() ? 60 : -1);
+        TOUR.add(mc -> {
+            int textures = planetResources("planetTextures");
+            check(textures > 0, "the Modern sky made them again for the new universe (" + textures + " textures)");
+            return 0;
+        });
+        shots("after_new_universe", new float[]{0, 90});
         if (atmospherics) {
             // In deep space, the only place the Modern renderer draws. In the pack Atmospherics has no air there (its
             // dimension_air files), so it never starts events there by itself; here they are forced.

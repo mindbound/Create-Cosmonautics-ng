@@ -3,11 +3,13 @@ package dev.devce.rocketnautics.client.render.spaceRenderer;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.platform.TextureUtil;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import dev.devce.rocketnautics.RocketNautics;
 import dev.devce.rocketnautics.api.orbit.DeepSpaceHelper;
+import dev.devce.rocketnautics.client.ClientUniverse;
 import dev.devce.rocketnautics.client.PreparedTexture;
 import dev.devce.rocketnautics.client.SkyHandler;
 import dev.devce.rocketnautics.content.orbit.universe.CubePlanet;
@@ -37,14 +39,19 @@ import static dev.devce.rocketnautics.client.render.spaceRenderer.UniverseRender
 
 public class PlanetRenderer {
     public static void render(CubePlanet planet, PoseStack ps, Camera camera, Vector3D pos, AbsoluteDate date, Frame frame, float celestialAngle, float pTick) {
-        assert UniverseHelper.UNIVERSE != null;
+        assert ClientUniverse.getUniverse() != null;
 
-        if (planetTextures.get(planet.id()) == null) {
+        // containsKey, not get: a planet whose textures failed to load keeps a null entry instead of retrying (and
+        // registering new textures) every frame.
+        if (!planetTextures.containsKey(planet.id())) {
             ResourceLocation bakedTex = loadBakedPlanetTexture(planet.frame().getName(), planet.id());
             ResourceLocation bakedNormalTex = loadBakedPlanetNormalTexture(planet.frame().getName(), planet.id());
 
             PreparedTexture texture = null;
-            if (bakedTex != null && bakedNormalTex != null) {
+            if (bakedTex == null || bakedNormalTex == null) {
+                if (bakedTex != null) Minecraft.getInstance().getTextureManager().release(bakedTex);
+                if (bakedNormalTex != null) Minecraft.getInstance().getTextureManager().release(bakedNormalTex);
+            } else {
                 texture = new PreparedTexture() {
                     @Override public ResourceLocation getId() { return bakedTex; }
                     @Override public ResourceLocation getNormalId() { return bakedNormalTex; }
@@ -87,7 +94,7 @@ public class PlanetRenderer {
         Vector3f light;
         {
             Vector3D l;
-            Vector3D lightSourcePosInOurFrame = UniverseHelper.UNIVERSE.getFrameByID(planet.extras().shadowLightSourceID()).map(sourceFrame -> {
+            Vector3D lightSourcePosInOurFrame = ClientUniverse.getUniverse().getFrameByID(planet.extras().shadowLightSourceID()).map(sourceFrame -> {
                 try {
                     return sourceFrame.getStaticTransformTo(planet.orekitFrame(), date).transformPosition(Vector3D.ZERO);
                 } catch (Exception e) {
@@ -156,6 +163,11 @@ public class PlanetRenderer {
 
 
         if (planet.atmosphere() != null) {
+            // The tables depend on the planet shape, a server setting: a world with the other shape needs new ones.
+            if (opticalDepthMapsForSpheres != isSphere) {
+                releaseOpticalDepthMaps();
+                opticalDepthMapsForSpheres = isSphere;
+            }
             if (!planetAtmosphereOpticalDepthMaps.containsKey(planet.id())) {
                 final int texSz = 256;
 
@@ -452,7 +464,29 @@ public class PlanetRenderer {
     }
 
     public static ShaderInstance planetNormalShader = null;
-    private static final Map<Integer, Integer> planetAtmosphereOpticalDepthMaps = new HashMap<>();
 
+    /** Per planet id: the R32F optical-depth table the compute shader made for its atmosphere (a GL texture name). */
+    private static final Map<Integer, Integer> planetAtmosphereOpticalDepthMaps = new HashMap<>();
+    private static boolean opticalDepthMapsForSpheres;
+
+    /** Per planet id: the baked albedo and normal cube maps, or null when they failed to load. */
     private static final Map<Integer, PreparedTexture> planetTextures = new HashMap<>();
+
+    /**
+     * Frees the GPU memory kept per planet id: the baked planet textures and the optical-depth tables. They are made
+     * again on demand. Called when a new universe arrives, when leaving a world (ClientUniverse) and on a resource
+     * reload (so resource packs reach the baked textures). Render thread only.
+     */
+    public static void releaseUniverseResources() {
+        planetTextures.values().forEach(texture -> {
+            if (texture != null) texture.retire();
+        });
+        planetTextures.clear();
+        releaseOpticalDepthMaps();
+    }
+
+    private static void releaseOpticalDepthMaps() {
+        planetAtmosphereOpticalDepthMaps.values().forEach(TextureUtil::releaseTextureId);
+        planetAtmosphereOpticalDepthMaps.clear();
+    }
 }

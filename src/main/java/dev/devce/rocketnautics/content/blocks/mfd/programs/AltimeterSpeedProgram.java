@@ -1,6 +1,6 @@
 package dev.devce.rocketnautics.content.blocks.mfd.programs;
 
-import dev.devce.rocketnautics.client.DeepSpaceHandler;
+import dev.devce.rocketnautics.client.ClientUniverse;
 import dev.devce.rocketnautics.content.blocks.mfd.MFDBlockEntity;
 import dev.devce.rocketnautics.content.blocks.mfd.MFDCanvas;
 import dev.devce.rocketnautics.content.blocks.mfd.MFDProgram;
@@ -67,8 +67,8 @@ public class AltimeterSpeedProgram implements MFDProgram {
     }
 
     private FlightData resolveFlightData(MFDBlockEntity blockEntity) {
-        if (DeepSpaceHandler.getUniverse() != null && DeepSpaceHandler.hasReceivedPosition()) {
-            DeepSpacePosition dsp = DeepSpaceHandler.getReceivedPosition();
+        if (ClientUniverse.getUniverse() != null && ClientUniverse.hasReceivedPosition()) {
+            DeepSpacePosition dsp = ClientUniverse.getReceivedPosition();
             KeplerianOrbit orbit = dsp.getCurrentOrbit();
             if (orbit != null) {
                 TimeStampedPVCoordinates pv = orbit.getPVCoordinates();
@@ -79,7 +79,7 @@ public class AltimeterSpeedProgram implements MFDProgram {
                 double r = pos.getNorm();
                 double planetRadius = 0;
 
-                UniverseDefinition universe = DeepSpaceHandler.getUniverse();
+                UniverseDefinition universe = ClientUniverse.getUniverse();
                 if (universe != null) {
                     Frame frame = orbit.getFrame();
                     for (CubePlanet planet : universe.getPlanets()) {

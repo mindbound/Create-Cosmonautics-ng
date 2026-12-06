@@ -2,7 +2,7 @@ package dev.devce.rocketnautics.mixin;
 
 import dev.devce.rocketnautics.RocketConfig;
 import dev.devce.rocketnautics.api.orbit.DeepSpaceHelper;
-import dev.devce.rocketnautics.client.DeepSpaceHandler;
+import dev.devce.rocketnautics.client.ClientUniverse;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
@@ -42,7 +42,7 @@ public abstract class ClientLevelMixin extends Level {
             cir.setReturnValue(new Vec3(0, 0, 0));
             return;
         }
-        if (DeepSpaceHandler.getUniverse() != null && DeepSpaceHelper.shouldOverrideLevelTime(this)) {
+        if (ClientUniverse.getUniverse() != null && DeepSpaceHelper.shouldOverrideLevelTime(this)) {
             cir.setReturnValue(new Vec3(0, 0, 0));
             return;
         }
@@ -65,7 +65,7 @@ public abstract class ClientLevelMixin extends Level {
     @Inject(method = "setDayTime", at = @At("HEAD"), cancellable = true)
     private void cancelSetDayTime(long p_104747_, CallbackInfo ci) {
         if (!RocketConfig.CLIENT.enableCustomSky.get()) return;
-        if (DeepSpaceHandler.getUniverse() == null) return;
+        if (ClientUniverse.getUniverse() == null) return;
         if (DeepSpaceHelper.shouldOverrideLevelTime(this)) {
             ci.cancel();
         }
@@ -74,9 +74,9 @@ public abstract class ClientLevelMixin extends Level {
     @Inject(method = "tickTime", at = @At("RETURN"))
     private void controlDayTime(CallbackInfo ci) {
         if (!RocketConfig.CLIENT.enableCustomSky.get()) return;
-        if (DeepSpaceHandler.getUniverse() == null) return;
-        AbsoluteDate predictedDate = DeepSpaceHandler.getPredictedUniverseDate(0);
+        if (ClientUniverse.getUniverse() == null) return;
+        AbsoluteDate predictedDate = ClientUniverse.getPredictedUniverseDate(0);
         if (predictedDate == null) return;
-        DeepSpaceHelper.checkAndOverrideLevelTime(DeepSpaceHandler.getUniverse(), predictedDate, this, this.clientLevelData::setDayTime);
+        DeepSpaceHelper.checkAndOverrideLevelTime(ClientUniverse.getUniverse(), predictedDate, this, this.clientLevelData::setDayTime);
     }
 }

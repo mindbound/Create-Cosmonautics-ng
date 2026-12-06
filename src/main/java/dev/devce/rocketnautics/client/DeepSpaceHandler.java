@@ -8,7 +8,6 @@ import dev.devce.rocketnautics.RocketConfig;
 import dev.devce.rocketnautics.RocketNautics;
 import dev.devce.rocketnautics.api.orbit.ColorPalette;
 import dev.devce.rocketnautics.api.orbit.DeepSpaceHelper;
-import dev.devce.rocketnautics.client.render.spaceRenderer.UniverseHelper;
 import dev.devce.rocketnautics.content.orbit.DeepSpaceData;
 import dev.devce.rocketnautics.content.orbit.universe.CubePlanet;
 import dev.devce.rocketnautics.content.orbit.universe.DeepSpacePosition;
@@ -56,7 +55,6 @@ import java.util.stream.Stream;
 @EventBusSubscriber(modid = RocketNautics.MODID, value = Dist.CLIENT)
 public final class DeepSpaceHandler {
 
-    static @Nullable UniverseDefinition UNIVERSE;
     private static final Int2ObjectAVLTreeMap<IntObjectPair<PreparedTexture>> KNOWN_RENDER_DATA = new Int2ObjectAVLTreeMap<>();
     public static net.minecraft.client.renderer.ShaderInstance planetNormalShader = null;
     public static int debugMoonPhaseOverride = -1;
@@ -72,8 +70,6 @@ public final class DeepSpaceHandler {
     private static int fullscreenVAO;
     private static boolean vaosBuilt = false;
 
-    private static final Map<Integer, Integer> planetAtmosphereOpticalDepthMaps = new HashMap<>();
-
     // Shadow dirty-flag: only rebuild per-planet shadow VBO when light direction changes
     // Key: planet id, Value: float[3] last L vector for that planet
     private static final java.util.Map<Integer, VertexBuffer> PLANET_SHADOW_VBOS = new java.util.HashMap<>();
@@ -83,42 +79,23 @@ public final class DeepSpaceHandler {
     private static final ResourceLocation FORCEFIELD_LOCATION = ResourceLocation.withDefaultNamespace("textures/misc/forcefield.png");
     private static final float FORCEFIELD_DIST = 8;
 
-    private static long receivedUniverseDateTick = -1;
-    private static AbsoluteDate receivedUniverseDate;
-    private static float receivedUniverseTickrate;
-
-    private static long receivedPositionTick = -1;
-    private static final DeepSpacePosition receivedPosition = new DeepSpacePosition();
-
-    private static final ArrayListDeque<Pair<AbsoluteDate, Orbit>> positionPredictions = new ArrayListDeque<>(100);
-    private static final DeepSpacePosition nextPrediction = new DeepSpacePosition();
-    
-    private static int getLocalMinecraftTicks() {
-        return Minecraft.getInstance().levelRenderer.getTicks();
-    }
-
-    public static void receiveUniverse(UniverseDefinition definition) {
-        UNIVERSE = definition;
-        receivedPosition.reset();
-        nextPrediction.reset();
-        receivedPositionTick = -1;
-        receivedUniverseDateTick = -1;
+    /**
+     * Frees what Legacy keeps per planet id (server-made planet textures, shadow meshes) and forgets pending texture
+     * requests. Called when a new universe arrives and when leaving a world. Render thread only.
+     */
+    public static void releaseUniverseResources() {
         KNOWN_RENDER_DATA.values().forEach(p -> p.right().retire());
         KNOWN_RENDER_DATA.clear();
+        AWAITING_SERVER.clear();
+        PLANET_SHADOW_VBOS.values().forEach(VertexBuffer::close);
+        PLANET_SHADOW_VBOS.clear();
+        PLANET_SHADOW_L.clear();
     }
 
     public static void clearRenderCache() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) return;
-        mc.execute(() -> {
-            KNOWN_RENDER_DATA.values().forEach(p -> p.right().retire());
-            KNOWN_RENDER_DATA.clear();
-            AWAITING_SERVER.clear();
-            // Close per-planet shadow VBOs so they get rebuilt on next render
-            PLANET_SHADOW_VBOS.values().forEach(VertexBuffer::close);
-            PLANET_SHADOW_VBOS.clear();
-            PLANET_SHADOW_L.clear();
-        });
+        mc.execute(DeepSpaceHandler::releaseUniverseResources);
     }
 
     /** Build (or rebuild) the static planet VBOs. Called once on first render. */
@@ -229,119 +206,6 @@ public final class DeepSpaceHandler {
         vbosBuilt = false;
     }
     
-    public static void receiveUniverseTime(long universeTicks, float serverTickRate) {
-        receivedUniverseDateTick = getLocalMinecraftTicks();
-        receivedUniverseDate = DeepSpaceHelper.getDateByTicks(universeTicks);
-        receivedUniverseTickrate = serverTickRate;
-    }
-
-    public static @Nullable AbsoluteDate getPredictedUniverseDate(float partial) {
-        if (receivedUniverseDateTick == -1) return null;
-        return new AbsoluteDate(receivedUniverseDate, (getLocalMinecraftTicks() - receivedUniverseDateTick + partial) * receivedUniverseTickrate / 400f);
-    }
-
-    public static boolean hasReceivedPosition() {
-        return receivedPositionTick != -1;
-    }
-
-    public static void receivePosition(FriendlyByteBuf buf) {
-        UniverseHelper.receivePosition(new FriendlyByteBuf(buf.copy()));
-
-        if (UNIVERSE != null) {
-            receivedPositionTick = getLocalMinecraftTicks();
-            receivedPosition.read(buf, UNIVERSE);
-            positionPredictions.clear();
-            receivedPosition.copyTo(nextPrediction);
-        }
-    }
-
-    public static @Nullable UniverseDefinition getUniverse() {
-        return UNIVERSE;
-    }
-
-    public static DeepSpacePosition getReceivedPosition() {
-        return receivedPosition;
-    }
-
-    public static AbsoluteDate getRenderDate(float partial) {
-        return getRenderDate(getLocalMinecraftTicks(), partial);
-    }
-
-    public static AbsoluteDate getRenderDate(long ticksSince, float partial) {
-        return receivedPosition.getLocalUniverseTime().shiftedBy(receivedPosition.getTimescale() * ((double) partial + (ticksSince - receivedPositionTick)) / 20);
-    }
-
-    public static Iterator<Vector3D> getPositionPrediction(Frame frame, int upTo) {
-        if (UNIVERSE == null) return Collections.emptyIterator();
-        AbsoluteDate renderDate = getRenderDate(0);
-//        while (positionPredictions.size() > 1 && positionPredictions.get(1).left().isBefore(renderDate)) {
-//            positionPredictions.removeFirst();
-//        }
-        return new Iterator<>() {
-            int index = 0;
-
-            @Override
-            public boolean hasNext() {
-                return index < upTo && index < 10000;
-            }
-
-            @Override
-            public Vector3D next() {
-                while (positionPredictions.size() <= index) {
-                    KeplerianOrbit orbit = nextPrediction.getCurrentOrbit();
-                    TimeStampedPVCoordinates coords = orbit.getPVCoordinates();
-                    if (coords.getDate().isAfterOrEqualTo(renderDate)) {
-                        positionPredictions.addLast(Pair.of(coords.getDate(), nextPrediction.getOrbit()));
-                    }
-                    double correctedAngularVelocity = orbit.getEccentricAnomalyDot() / Mth.lerp(orbit.getE() * orbit.getE(), 1, 1 - coords.getVelocity().normalize().crossProduct(coords.getAcceleration().normalize()).getNorm() / 2);
-                    int lookaheadTicks = (int) (20 * Math.toRadians(RocketConfig.CLIENT.orbitPredictionAngularThreshold.get()) / correctedAngularVelocity);
-                    nextPrediction.setTimescale(Math.max(1, lookaheadTicks));
-                    nextPrediction.propagate(UNIVERSE);
-                }
-                Pair<AbsoluteDate, Orbit> pair = positionPredictions.get(index);
-                index++;
-                return pair.right().getPosition(pair.left(), frame);
-            }
-        };
-    }
-
-    public static Stream<AbsoluteDate> getPredictionDates(int maximum) {
-        return positionPredictions.stream().map(Pair::left).limit(maximum);
-    }
-
-    public static Iterator<Orbit> getPredictionOrbits() {
-        return new Iterator<>() {
-            int index = 0;
-            Orbit previous = null;
-            Orbit foundNext = null;
-
-            private void ensureNext() {
-                while (foundNext == null && index < positionPredictions.size()) {
-                    Orbit find = positionPredictions.get(index).right();
-                    if (find != previous) {
-                        foundNext = find;
-                        previous = find;
-                    }
-                    index++;
-                }
-            }
-
-            @Override
-            public boolean hasNext() {
-                ensureNext();
-                return foundNext != null;
-            }
-
-            @Override
-            public Orbit next() {
-                ensureNext();
-                Orbit ret = foundNext;
-                foundNext = null;
-                return ret;
-            }
-        };
-    }
-
     private static final int MAX_CACHED_PLANET_TEXTURES = 32;
 
     public static void receiveRenderData(int id, Either<ColorPalette, ResourceLocation> data, int powerScale) {
@@ -377,7 +241,7 @@ public final class DeepSpaceHandler {
 
         if (!DeepSpaceHelper.isDeepSpace()) return;
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY) {
-            if (receivedPositionTick == -1 || UNIVERSE == null) return;
+            if (!ClientUniverse.hasReceivedPosition() || ClientUniverse.getUniverse() == null) return;
             PoseStack poseStack = event.getPoseStack();
             poseStack.pushPose();
             poseStack.mulPose(event.getModelViewMatrix()); // after sky is so early that the pose stack does not have the view rotation applied
@@ -386,9 +250,9 @@ public final class DeepSpaceHandler {
             VoxelShape box = DeepSpaceData.getBoxForPosition(position);
             if (box.bounds().contains(position)) {
                 float partial = event.getPartialTick().getGameTimeDeltaPartialTick(true);
-                AbsoluteDate currentDate = getRenderDate(partial);
+                AbsoluteDate currentDate = ClientUniverse.getRenderDate(partial);
                 renderUniverse(null, poseStack, null, event.getPartialTick().getGameTimeDeltaTicks(),
-                        partial, currentDate, receivedPosition.getPosition(currentDate), receivedPosition.getFrame(), event.getCamera(), event.getModelViewMatrix());
+                        partial, currentDate, ClientUniverse.getReceivedPosition().getPosition(currentDate), ClientUniverse.getReceivedPosition().getFrame(), event.getCamera(), event.getModelViewMatrix());
             }
             poseStack.popPose();
         } else if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_WEATHER) {
@@ -549,7 +413,7 @@ public final class DeepSpaceHandler {
             poseStack.mulPose(com.mojang.math.Axis.ZP.rotationDegrees(celestialAngle * 360.0f));
         }
 
-        Collection<CubePlanet> universePlanets = UNIVERSE.getPlanets();
+        Collection<CubePlanet> universePlanets = ClientUniverse.getUniverse().getPlanets();
         while (PLANET_ENTRIES.size() < universePlanets.size()) {
             PLANET_ENTRIES.add(new PlanetDistanceEntry());
         }
@@ -591,7 +455,7 @@ public final class DeepSpaceHandler {
     }
 
     private static boolean renderPlanet(CubePlanet planet, Vector3D ourPosInPlanetFrame, PoseStack poseStack, AbsoluteDate date, Frame frame, float celestialAngle, float partialTicks, Camera camera, Matrix4f modelViewMatrixy) {
-        assert UNIVERSE != null;
+        assert ClientUniverse.getUniverse() != null;
 
         Minecraft mc = Minecraft.getInstance();
         IntObjectPair<PreparedTexture> render = KNOWN_RENDER_DATA.get(planet.id());
@@ -629,7 +493,7 @@ public final class DeepSpaceHandler {
                 L = new Vector3D(0, 0, 1);
             }
         } else {
-            Vector3D lightSourcePosInOurFrame = UNIVERSE.getFrameByID(planet.extras().shadowLightSourceID()).map(sourceFrame -> {
+            Vector3D lightSourcePosInOurFrame = ClientUniverse.getUniverse().getFrameByID(planet.extras().shadowLightSourceID()).map(sourceFrame -> {
                 try {
                     return sourceFrame.getStaticTransformTo(planet.orekitFrame(), date).transformPosition(Vector3D.ZERO);
                 } catch (Exception e) {
@@ -1148,15 +1012,17 @@ public final class DeepSpaceHandler {
 
     public static boolean shouldRenderPlanetBeneath(Level level) {
         if (DeepSpaceHelper.isDeepSpace(level)) return false;
-        return UNIVERSE != null && UNIVERSE.getPlanetByDimension(level.dimension()) != null;
+        UniverseDefinition universe = ClientUniverse.getUniverse();
+        return universe != null && universe.getPlanetByDimension(level.dimension()) != null;
     }
     
     public static void renderUniverseForLevel(Level level, Vec3 position, PoseStack poseStack, float partialDelta, float partialTick, Camera camera) {
-        if (UNIVERSE == null) return;
-        CubePlanet planet = UNIVERSE.getPlanetByDimension(level.dimension());
+        UniverseDefinition universe = ClientUniverse.getUniverse();
+        if (universe == null) return;
+        CubePlanet planet = universe.getPlanetByDimension(level.dimension());
         if (planet == null || planet.linkedDimension() == null || !planet.linkedDimension().renderUniverseInDimension()) return;
         poseStack.pushPose();
-        AbsoluteDate date = getPredictedUniverseDate(partialTick);
+        AbsoluteDate date = ClientUniverse.getPredictedUniverseDate(partialTick);
         if (date == null || !DeepSpaceHelper.shouldOverrideLevelTime(level)) {
             double elapsedSeconds = (level.getDayTime() + partialTick) * 0.05;
             date = new AbsoluteDate(DeepSpaceHelper.EPOCH, elapsedSeconds);

@@ -36,6 +36,11 @@ public class LensFlareRenderer {
     public static void render(Vector3f lightPos, Camera camera) {
         RenderTarget target = Minecraft.getInstance().getMainRenderTarget();
 
+        Vector3f toLight = new Vector3f(lightPos).sub(camera.getPosition().toVector3f()).normalize();
+        Vector3f forward = new Vector3f(0, 0, -1).rotate(camera.rotation()).normalize();
+        // A light behind the camera projects to a mirrored point in front of it: no flare then.
+        if (forward.dot(toLight) <= 0) return;
+
         RenderSystem.disableCull();
         RenderSystem.disableBlend();
         RenderSystem.disableDepthTest();
@@ -70,12 +75,7 @@ public class LensFlareRenderer {
     
                 shader.getUniformSafe("uLightPos").setVector(lightPos);
 
-                Vector3f toTarget = new Vector3f(lightPos).sub(camera.getPosition().toVector3f()).normalize();
-                Vector3f forward = new Vector3f(0, 0, -1)
-                    .rotate(camera.rotation())
-                    .normalize();
-
-                float alignment = Math.clamp((forward.dot(toTarget) + 1.0f) * 0.5f, 0.0f, 1.0f);
+                float alignment = Math.clamp((forward.dot(toLight) + 1.0f) * 0.5f, 0.0f, 1.0f);
 
                 shader.getUniformSafe("uIntensity").setFloat(alignment);
                 shader.getUniformSafe("uRayPhase").setFloat(alignment * 2 * (float)Math.PI);

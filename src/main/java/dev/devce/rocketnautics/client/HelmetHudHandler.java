@@ -42,9 +42,9 @@ public class HelmetHudHandler {
     }
 
     public static Vector3d getLocalVelocityDir() {
-        if (DeepSpaceHandler.getUniverse() == null || !DeepSpaceHandler.hasReceivedPosition()) return null;
+        if (ClientUniverse.getUniverse() == null || !ClientUniverse.hasReceivedPosition()) return null;
 
-        DeepSpacePosition pos = DeepSpaceHandler.getReceivedPosition();
+        DeepSpacePosition pos = ClientUniverse.getReceivedPosition();
         KeplerianOrbit orbit = pos.getCurrentOrbit();
         Vector3D orekitVelocity = orbit.getPVCoordinates().getVelocity();
 
@@ -129,8 +129,8 @@ public class HelmetHudHandler {
 
             // Draw HUD Info
             Minecraft mc = Minecraft.getInstance();
-            if (DeepSpaceHandler.getUniverse() != null && DeepSpaceHandler.hasReceivedPosition()) {
-                DeepSpacePosition pos = DeepSpaceHandler.getReceivedPosition();
+            if (ClientUniverse.getUniverse() != null && ClientUniverse.hasReceivedPosition()) {
+                DeepSpacePosition pos = ClientUniverse.getReceivedPosition();
                 KeplerianOrbit orbit = pos.getCurrentOrbit();
                 double speed = orbit.getPVCoordinates().getVelocity().getNorm();
                 double ecc = orbit.getE();
@@ -138,7 +138,7 @@ public class HelmetHudHandler {
                 // Find central planet
                 CubePlanet planet = null;
                 String frameName = pos.getFrame().getName();
-                for (CubePlanet p : DeepSpaceHandler.getUniverse().getPlanets()) {
+                for (CubePlanet p : ClientUniverse.getUniverse().getPlanets()) {
                     if (p.frame().getName().equals(frameName)) {
                         planet = p;
                         break;

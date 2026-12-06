@@ -1,9 +1,9 @@
 #version 330
 
-uniform sampler2D sFlare;
+uniform sampler2D sComposite;
 
 in vec2 texCoord;
 
 layout(location = 0) out vec4 fragColor;
 
-void main() { fragColor = texture(sFlare, texCoord); }
+void main() { fragColor = texture(sComposite, texCoord); }

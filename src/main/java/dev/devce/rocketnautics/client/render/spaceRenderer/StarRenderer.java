@@ -35,6 +35,11 @@ public class StarRenderer {
         RenderSystem.disableCull();
         RenderSystem.disableBlend();
 
+        // Where the star is drawn, in world coordinates: 100 times the planet mesh's parallax position, which keeps the
+        // direction and the apparent size. The lens flare is aimed at the same point.
+        Vector3f centre = new Vector3f((float) -pos.getX(), (float) -pos.getY(), (float) -pos.getZ())
+                .mul(parallaxFactor * 100).add(camera.getPosition().toVector3f());
+
         ShaderProgram shader = VeilRenderSystem.setShader(shaderId);
         if (shader != null && shader.isValid()) {
             AdvancedFbo starFBO = VeilRenderSystem.renderer().getFramebufferManager().getFramebuffer(fboId);
@@ -55,11 +60,7 @@ public class StarRenderer {
                 shader.getUniformSafe("color").setVector(planet.starProperties().color());
 
                 Matrix4f transform = new Matrix4f()
-                        .translate(new Vector3f(
-                                -(float)pos.getX(),
-                                -(float)pos.getY(),
-                                -(float)pos.getZ()
-                        ).mul(parallaxFactor*100).add(camera.getPosition().toVector3f()))
+                        .translate(centre)
                         .rotate(DeepSpaceHelper.adapt(planet.getRotationAtTime(date)).get(new Quaternionf()))
                         .scale(sz);
                 Matrix4f invTransform = new Matrix4f(transform).invert();
@@ -108,9 +109,9 @@ public class StarRenderer {
             }
         }
 
-        Vector3D p = planet.getPosition(date, frame);
-        Vector3f lightPos = new Vector3f((float)p.getX(), (float)p.getY(), (float)p.getZ());
-
-        LensFlareRenderer.enqueue(lightPos);
+        // Not planet.getPosition(date, frame): that is the star's position in our orbit's frame, taken as a world
+        // position, so the flare sat in the wrong place whenever that frame's origin wasn't near us (in an orbit around
+        // the star itself it pointed at the world origin, about 56 degrees off in the client smoke test).
+        LensFlareRenderer.enqueue(centre);
     }
 }

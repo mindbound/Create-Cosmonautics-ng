@@ -62,6 +62,16 @@ public class ClientModEvents {
     }
 
     /**
+     * A resource reload drops the Modern sky's baked planet textures and optical-depth tables, so they are made again
+     * from the reloaded resources and shaders.
+     */
+    @SubscribeEvent
+    public static void onRegisterReloadListeners(net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent event) {
+        event.registerReloadListener((net.minecraft.server.packs.resources.ResourceManagerReloadListener) resourceManager ->
+                dev.devce.rocketnautics.client.render.spaceRenderer.PlanetRenderer.releaseUniverseResources());
+    }
+
+    /**
      * Adds the jetpack rendering layer to player models.
      */
 

@@ -3,7 +3,7 @@ package dev.devce.rocketnautics.api.orbit;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import dev.devce.rocketnautics.client.DeepSpaceHandler;
+import dev.devce.rocketnautics.client.ClientUniverse;
 import dev.devce.rocketnautics.content.RocketDimensions;
 import dev.devce.rocketnautics.content.orbit.DeepSpaceData;
 import dev.devce.rocketnautics.content.orbit.universe.CubePlanet;
@@ -372,7 +372,7 @@ public class DeepSpaceHelper {
         if (level.getServer() != null) {
             return Optional.of(DeepSpaceData.getInstance(level.getServer()).getUniverse());
         } else {
-            return Optional.ofNullable(DeepSpaceHandler.getUniverse());
+            return Optional.ofNullable(ClientUniverse.getUniverse());
         }
     }
 

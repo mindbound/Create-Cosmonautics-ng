@@ -116,8 +116,8 @@ public class FpsMonitorOverlay {
         cachedEntitiesStr = mc.levelRenderer.getEntityStatistics();
         cachedParticlesStr = mc.particleEngine.countParticles();
 
-        if (DeepSpaceHelper.isDeepSpace(mc.level) && DeepSpaceHandler.getUniverse() != null && DeepSpaceHandler.hasReceivedPosition()) {
-            DeepSpacePosition dsPos = DeepSpaceHandler.getReceivedPosition();
+        if (DeepSpaceHelper.isDeepSpace(mc.level) && ClientUniverse.getUniverse() != null && ClientUniverse.hasReceivedPosition()) {
+            DeepSpacePosition dsPos = ClientUniverse.getReceivedPosition();
             var orbit = dsPos.getCurrentOrbit();
             double vel = orbit.getPVCoordinates().getVelocity().getNorm();
             cachedVelStr = (int) vel + "." + (int) ((vel * 100) % 100) + " m/s";
@@ -126,7 +126,7 @@ public class FpsMonitorOverlay {
             double ecc = orbit.getE();
             cachedEccStr = Double.toString((double) Math.round(ecc * 10000.0) / 10000.0);
 
-            CubePlanet nearestPlanet = DeepSpaceHandler.getUniverse().getPlanetByDimension(mc.level.dimension());
+            CubePlanet nearestPlanet = ClientUniverse.getUniverse().getPlanetByDimension(mc.level.dimension());
             cachedPlanetStr = nearestPlanet != null ? nearestPlanet.frame().getName() : "Solar Sphere";
         }
     }
@@ -228,7 +228,7 @@ public class FpsMonitorOverlay {
             g.drawString(font, "🚀 DEEP SPACE KINEMATICS", x + 10, curY, 0xFFFF00FF, false);
             curY += 12;
 
-            if (DeepSpaceHandler.getUniverse() != null && DeepSpaceHandler.hasReceivedPosition()) {
+            if (ClientUniverse.getUniverse() != null && ClientUniverse.hasReceivedPosition()) {
                 g.drawString(font, "Orbit Speed: ", x + 8, curY, 0xFFAAAAAA, false);
                 g.drawString(font, cachedVelStr, x + 80, curY, 0xFF00FF66, false);
                 curY += 12;

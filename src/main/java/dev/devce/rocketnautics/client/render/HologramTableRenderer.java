@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.simibubi.create.foundation.blockEntity.renderer.SafeBlockEntityRenderer;
 import dev.devce.rocketnautics.RocketConfig;
 import dev.devce.rocketnautics.api.orbit.DeepSpaceHelper;
+import dev.devce.rocketnautics.client.ClientUniverse;
 import dev.devce.rocketnautics.client.DeepSpaceHandler;
 import dev.devce.rocketnautics.content.blocks.HologramTableBlockEntity;
 import dev.devce.rocketnautics.content.orbit.universe.CubePlanet;
@@ -52,18 +53,18 @@ public class HologramTableRenderer extends SafeBlockEntityRenderer<HologramTable
 
     @Override
     protected void renderSafe(HologramTableBlockEntity be, float partialTicks, PoseStack ms, MultiBufferSource bufferSource, int light, int overlay) {
-        UniverseDefinition universe = DeepSpaceHandler.getUniverse();
+        UniverseDefinition universe = ClientUniverse.getUniverse();
         if (universe == null || be.getLevel() == null) return;
         final int holoSize = be.getHoloSize();
         final double holoScale = be.getHoloScale();
         DeepSpacePosition position = null;
         AbsoluteDate renderDate;
         long renderTicks = Minecraft.getInstance().levelRenderer.getTicks();
-        if (DeepSpaceHandler.hasReceivedPosition() && DeepSpaceHelper.isDeepSpace(be.getLevel())) {
-            position = DeepSpaceHandler.getReceivedPosition();
-            renderDate = DeepSpaceHandler.getRenderDate(partialTicks);
+        if (ClientUniverse.hasReceivedPosition() && DeepSpaceHelper.isDeepSpace(be.getLevel())) {
+            position = ClientUniverse.getReceivedPosition();
+            renderDate = ClientUniverse.getRenderDate(partialTicks);
         } else {
-            renderDate = DeepSpaceHandler.getPredictedUniverseDate(partialTicks);
+            renderDate = ClientUniverse.getPredictedUniverseDate(partialTicks);
             if (renderDate == null) {
                 renderDate = DeepSpaceHelper.EPOCH;
             }
@@ -115,7 +116,7 @@ public class HologramTableRenderer extends SafeBlockEntityRenderer<HologramTable
 //            ms.popPose();
             if (steps > 0) {
                 // render our orbit prediction
-                Iterator<Vector3D> iter = DeepSpaceHandler.getPositionPrediction(largestFrame, steps);
+                Iterator<Vector3D> iter = ClientUniverse.getPositionPrediction(largestFrame, steps);
                 count = renderChainedPositions(iter, scaleFactor, bufferSource, ms, distancePred, cycle, s, 0.3f, false);
                 renderIntersects(bufferSource, ms, largestFrame, pair.right(), scaleFactor, s);
             }
@@ -134,7 +135,7 @@ public class HologramTableRenderer extends SafeBlockEntityRenderer<HologramTable
                 renderVelocityVector(c.getVelocity(), bufferSource, ms, camera);
                 ms.popPose();
                 // red dots
-                var iter = DeepSpaceHandler.getPredictionDates(count)
+                var iter = ClientUniverse.getPredictionDates(count)
                         .map(d -> planet.getPosition(d, largestFrame))
                         .iterator();
                 renderChainedPositions(iter, scaleFactor, bufferSource, ms, distancePred, cycle, s, 1, true);
@@ -254,7 +255,7 @@ public class HologramTableRenderer extends SafeBlockEntityRenderer<HologramTable
     }
 
     private void renderIntersects(MultiBufferSource bufferSource, PoseStack ms, Frame referenceFrame, List<CubePlanet> planets, double scaleFactor, float s) {
-        Iterator<Orbit> iter = DeepSpaceHandler.getPredictionOrbits();
+        Iterator<Orbit> iter = ClientUniverse.getPredictionOrbits();
         Orbit prevOrbit = iter.next();
         while (iter.hasNext()) {
             Orbit orbit = iter.next();

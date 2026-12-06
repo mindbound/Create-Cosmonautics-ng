@@ -178,7 +178,11 @@ void main() {
     vec4 col = texture(sDiffuse, texCoord);
 
     float depth = texture(sDiffuseDepth, lightScreenPos).r;
-    if (depth < 1.0) return;
+    if (depth < 1.0) {
+        // Something nearer covers the light: no flare (and a defined output, which a bare return didn't give).
+        fragColor = vec4(0.0);
+        return;
+    }
 
     vec3 ghosts = lensGhosts(texCoord);
 

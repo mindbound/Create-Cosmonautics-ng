@@ -1,7 +1,9 @@
-package dev.devce.rocketnautics.client.render.spaceRenderer;
+package dev.devce.rocketnautics.client;
 
 import dev.devce.rocketnautics.RocketConfig;
+import dev.devce.rocketnautics.RocketNautics;
 import dev.devce.rocketnautics.api.orbit.DeepSpaceHelper;
+import dev.devce.rocketnautics.client.render.spaceRenderer.PlanetRenderer;
 import dev.devce.rocketnautics.content.orbit.universe.DeepSpacePosition;
 import dev.devce.rocketnautics.content.orbit.universe.UniverseDefinition;
 import it.unimi.dsi.fastutil.Pair;
@@ -9,6 +11,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.util.ArrayListDeque;
 import net.minecraft.util.Mth;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import org.hipparchus.geometry.euclidean.threed.Vector3D;
 import org.jetbrains.annotations.Nullable;
 import org.orekit.frames.Frame;
@@ -21,38 +27,65 @@ import java.util.Collections;
 import java.util.Iterator;
 import java.util.stream.Stream;
 
-public final class UniverseHelper {
-    public static AbsoluteDate getRenderDate(float partial) {
-        return receivedPosition
-                .getLocalUniverseTime()
-                .shiftedBy(receivedPosition.getTimescale() * ((double) partial + (getLocalMinecraftTicks() - receivedPositionTick)) / 20);
+/**
+ * The client's one copy of the universe the server sent: the universe definition, the universe clock, the player's
+ * deep-space position and the orbit prediction drawn from it. Both sky renderers (Modern and Legacy), the hologram
+ * table, the helmet HUD, the MFD programs, solar panels and ship lighting read it from here.
+ * <p>
+ * The Modern renderer used to keep a second copy (UniverseHelper), filled from a copy of every position packet.
+ */
+@EventBusSubscriber(modid = RocketNautics.MODID, value = Dist.CLIENT)
+public final class ClientUniverse {
+    private ClientUniverse() {
     }
 
-    public static int getLocalMinecraftTicks() { return Minecraft.getInstance().levelRenderer.getTicks();}
-
-    public static @Nullable UniverseDefinition UNIVERSE;
-
-    public static long receivedPositionTick = -1;
-    public static final DeepSpacePosition receivedPosition = new DeepSpacePosition();
+    private static @Nullable UniverseDefinition UNIVERSE;
 
     private static long receivedUniverseDateTick = -1;
     private static AbsoluteDate receivedUniverseDate;
     private static float receivedUniverseTickrate;
+
+    private static long receivedPositionTick = -1;
+    private static final DeepSpacePosition receivedPosition = new DeepSpacePosition();
+
     private static final ArrayListDeque<Pair<AbsoluteDate, Orbit>> positionPredictions = new ArrayListDeque<>(100);
     private static final DeepSpacePosition nextPrediction = new DeepSpacePosition();
 
+    private static int getLocalMinecraftTicks() {
+        return Minecraft.getInstance().levelRenderer.getTicks();
+    }
     public static void receiveUniverse(UniverseDefinition definition) {
+        clear();
         UNIVERSE = definition;
+    }
+
+    /** Leaving a world: forget its universe and free what the renderers made for its planets. */
+    @SubscribeEvent
+    public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
+        clear();
+    }
+
+    private static void clear() {
+        UNIVERSE = null;
         receivedPosition.reset();
         nextPrediction.reset();
+        positionPredictions.clear();
         receivedPositionTick = -1;
         receivedUniverseDateTick = -1;
+        // Per-planet GPU resources are keyed by planet id, which means nothing in another universe.
+        DeepSpaceHandler.releaseUniverseResources();
+        PlanetRenderer.releaseUniverseResources();
     }
 
     public static void receiveUniverseTime(long universeTicks, float serverTickRate) {
         receivedUniverseDateTick = getLocalMinecraftTicks();
         receivedUniverseDate = DeepSpaceHelper.getDateByTicks(universeTicks);
         receivedUniverseTickrate = serverTickRate;
+    }
+
+    public static @Nullable AbsoluteDate getPredictedUniverseDate(float partial) {
+        if (receivedUniverseDateTick == -1) return null;
+        return new AbsoluteDate(receivedUniverseDate, (getLocalMinecraftTicks() - receivedUniverseDateTick + partial) * receivedUniverseTickrate / 400f);
     }
 
     public static boolean hasReceivedPosition() {
@@ -68,14 +101,28 @@ public final class UniverseHelper {
         }
     }
 
-    public static @Nullable AbsoluteDate getPredictedUniverseDate(float partial) {
-        if (receivedUniverseDateTick == -1) return null;
-        return new AbsoluteDate(receivedUniverseDate, (getLocalMinecraftTicks() - receivedUniverseDateTick + partial) * receivedUniverseTickrate / 400f);
+    public static @Nullable UniverseDefinition getUniverse() {
+        return UNIVERSE;
+    }
+
+    public static DeepSpacePosition getReceivedPosition() {
+        return receivedPosition;
+    }
+
+    public static AbsoluteDate getRenderDate(float partial) {
+        return getRenderDate(getLocalMinecraftTicks(), partial);
+    }
+
+    public static AbsoluteDate getRenderDate(long ticksSince, float partial) {
+        return receivedPosition.getLocalUniverseTime().shiftedBy(receivedPosition.getTimescale() * ((double) partial + (ticksSince - receivedPositionTick)) / 20);
     }
 
     public static Iterator<Vector3D> getPositionPrediction(Frame frame, int upTo) {
         if (UNIVERSE == null) return Collections.emptyIterator();
         AbsoluteDate renderDate = getRenderDate(0);
+//        while (positionPredictions.size() > 1 && positionPredictions.get(1).left().isBefore(renderDate)) {
+//            positionPredictions.removeFirst();
+//        }
         return new Iterator<>() {
             int index = 0;
 
